@@ -374,6 +374,63 @@ func (w *Window) Title() string {
 }
 
 // SetTitle sets the window title, on the OS window as well as locally.
+// SetIcon sets the OS window icon shown by the window manager and the taskbar.
+// img is the toolkit's image convention (bottom-up, premultiplied); SDL wants
+// top-down straight ARGB8888, so the rows are flipped and the alpha undone.
+func (w *Window) SetIcon(img *graphics.Image) bool {
+	if w == nil || w.w == nil || img == nil {
+		return false
+	}
+	nw, nh := int(img.Width()), int(img.Height())
+	if nw <= 0 || nh <= 0 {
+		return false
+	}
+	// SDL's X11 backend stops publishing _NET_WM_ICON above roughly 144 px
+	// (verified: 144 works, 148 is silently dropped). Scale into the safe 128
+	// box; a taskbar icon does not need more.
+	if nw > 128 || nh > 128 {
+		scale := float32(128) / float32(nw)
+		if nh > nw {
+			scale = float32(128) / float32(nh)
+		}
+		img = img.Scaled(scale)
+		nw, nh = int(img.Width()), int(img.Height())
+		if nw <= 0 || nh <= 0 {
+			return false
+		}
+	}
+	pix := img.Pixels()
+	if nh == 0 || nw > len(pix)/nh {
+		return false
+	}
+	argb := make([]uint32, nw*nh)
+	for y := 0; y < nh; y++ {
+		src := pix[(nh-1-y)*nw : (nh-y)*nw]
+		dst := argb[y*nw : (y+1)*nw]
+		for x, p := range src {
+			a := p >> 24
+			if a == 0 {
+				dst[x] = 0
+				continue
+			}
+			r := (p >> 16 & 0xFF) * 255 / a
+			g := (p >> 8 & 0xFF) * 255 / a
+			b := (p & 0xFF) * 255 / a
+			if r > 255 {
+				r = 255
+			}
+			if g > 255 {
+				g = 255
+			}
+			if b > 255 {
+				b = 255
+			}
+			dst[x] = a<<24 | r<<16 | g<<8 | b
+		}
+	}
+	return w.w.Native().SetIcon(argb, nw, nh)
+}
+
 func (w *Window) SetTitle(t string) {
 	if w == nil {
 		return
