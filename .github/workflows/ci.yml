@@ -34,7 +34,10 @@ jobs:
           fi
 
       - name: vet
-        run: CGO_ENABLED=0 go vet ./...
+        # The purego/dlopen bindings carry C pointers as uintptr and convert
+        # them back deliberately; unsafeptr cannot verify that pattern. Every
+        # other analyzer still runs.
+        run: CGO_ENABLED=0 go vet -unsafeptr=false ./...
 
       - name: build
         run: CGO_ENABLED=0 go build ./...
