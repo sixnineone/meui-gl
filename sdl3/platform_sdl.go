@@ -155,10 +155,7 @@ func displays() []*platform.Display {
 		if SDL_GetDisplayName != nil {
 			name = cString(SDL_GetDisplayName(id))
 		}
-		scale := float32(1)
-		if SDL_GetDisplayContentScale != nil {
-			scale = SDL_GetDisplayContentScale(id)
-		}
+		scale := displayContentScale(id)
 		out = append(out, platform.NewDisplay(int(id), name, scale, scale))
 	}
 	return out
@@ -176,6 +173,22 @@ func (a *App) Displays() []*platform.Display {
 	return []*platform.Display{platform.NewDisplay(0, "", 1, 1)}
 }
 
+// contentScaleFn, when a backend installs one, overrides the display content
+// scale. Android sets it to 1: the adapter already reports physical density via
+// Window.Scale() and scales the canvas once, so letting meui.Window also scale
+// the theme exactly doubles every theme-sized label.
+var contentScaleFn func(uint32) float32
+
+func displayContentScale(id uint32) float32 {
+	if contentScaleFn != nil {
+		return contentScaleFn(id)
+	}
+	if SDL_GetDisplayContentScale != nil {
+		return SDL_GetDisplayContentScale(id)
+	}
+	return 1
+}
+
 // installDisplayLookup points the seam's package-level lookup at SDL, so the
 // toolkit's window (which holds no App) gets the scale of the monitor it is on.
 func installDisplayLookup() {
@@ -183,10 +196,7 @@ func installDisplayLookup() {
 		if loadSDLPlatform() == nil && SDL_GetDisplayForRect != nil {
 			rect := [4]int32{int32(r.X), int32(r.Y), int32(r.Width), int32(r.Height)}
 			if id := SDL_GetDisplayForRect(uintptr(unsafe.Pointer(&rect[0]))); id != 0 {
-				scale := float32(1)
-				if SDL_GetDisplayContentScale != nil {
-					scale = SDL_GetDisplayContentScale(id)
-				}
+				scale := displayContentScale(id)
 				name := ""
 				if SDL_GetDisplayName != nil {
 					name = cString(SDL_GetDisplayName(id))

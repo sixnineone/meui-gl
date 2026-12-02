@@ -27,6 +27,7 @@ type Window struct {
 	rect    graphics.Rect
 	content platform.Drawable
 	sink    platform.Sink
+	scale   float32
 
 	// pressed mouse buttons (bitmask of 1<<button) — synthesizes
 	// mouseDrag from move events while a button is held.
@@ -339,20 +340,21 @@ func (w *Window) SetPosition(x, y int32) {
 	mobilegles.MoveSDLWinBy(w.w.Native(), x, y)
 }
 
-// Width/Height return the OS window's real pixel size (post display
-// scaling) — the authoritative size for layout and frame geometry.
+// Width/Height return the window's LOGICAL size: the physical surface divided
+// by the Android display density. Layout and frame geometry are in logical
+// units; the draw path applies Scale() once.
 func (w *Window) Width() int32 {
 	if w == nil || w.w == nil {
 		return 0
 	}
-	return w.w.Width()
+	return int32(float32(w.w.Width()) / w.Scale())
 }
 
 func (w *Window) Height() int32 {
 	if w == nil || w.w == nil {
 		return 0
 	}
-	return w.w.Height()
+	return int32(float32(w.w.Height()) / w.Scale())
 }
 
 // WaitClosed blocks until the window is closed.
@@ -495,6 +497,14 @@ func (w *Window) SetTextInput(active bool, area graphics.Rect) {
 	if w == nil || w.w == nil {
 		return
 	}
+	// The sink reports logical coordinates; SDL's hidden edit view is sized in
+	// physical pixels.
+	if s := w.Scale(); s > 1 {
+		area.X *= s
+		area.Y *= s
+		area.Width *= s
+		area.Height *= s
+	}
 	// Native() is the mobilegles window, which owns the SDL handle.
 	w.w.Native().SetTextInput(active, int32(area.X), int32(area.Y), int32(area.Width), int32(area.Height))
 }
@@ -516,6 +526,10 @@ func (w *Window) SetContentRect(r graphics.Rect) {
 func (w *Window) Resize(width, height int32) bool {
 	if w == nil || w.w == nil || width <= 0 || height <= 0 {
 		return false
+	}
+	if s := w.Scale(); s > 1 {
+		width = int32(float32(width) * s)
+		height = int32(float32(height) * s)
 	}
 	return mobilegles.SetWindowSizeSDLWin(w.w.Native(), width, height)
 }
@@ -761,13 +775,20 @@ func (w *Window) Show() {
 			w.eraseRoundedCorners(canvas)
 			return
 		}
-		// No chrome (mobile fullscreen): the content still has to stay out of the
-		// safe area, and the same 0-based rule applies.
+		// No chrome (mobile fullscreen): logical coords are the physical
+		// surface divided by the density; Scale() maps them back exactly once.
+		// The content still stays out of the safe area, and the same 0-based
+		// rule applies.
+		scale := w.Scale()
+		lw := float32(wpx) / scale
+		lh := float32(hpx) / scale
+		rect = graphics.NewRect(0, 0, lw, lh)
 		if ins.Left != 0 || ins.Top != 0 || ins.Right != 0 || ins.Bottom != 0 {
 			rect = graphics.NewRect(0, 0,
-				float32(wpx)-ins.Left-ins.Right, float32(hpx)-ins.Top-ins.Bottom)
+				lw-ins.Left-ins.Right, lh-ins.Top-ins.Bottom)
 		}
 		canvas.Save()
+		canvas.Scale(scale, scale)
 		canvas.Translate(ins.Left, ins.Top)
 		if cb := lookupDrawCallback(w.content); cb != nil {
 			cb(wrap, rect)
@@ -972,6 +993,19 @@ func (w *Window) bindInput() {
 		return
 	}
 	deliver := func(ev *platform.Event) bool {
+		// Physical pointer coordinates become logical content coordinates
+		// before the bar/inset shifts.
+		if scale := w.Scale(); scale > 1 {
+			switch ev.Type {
+			case platform.EventMouseDown, platform.EventMouseUp, platform.EventMouseMove, platform.EventMouseDrag, platform.EventMouseWheel:
+				ev.Pos.X /= scale
+				ev.Pos.Y /= scale
+				if ev.Type == platform.EventMouseWheel {
+					ev.DeltaX /= scale
+					ev.DeltaY /= scale
+				}
+			}
+		}
 		// The content tree is 0-based below the title bar — window
 		// mouse coordinates shift UP by the bar height.
 		if w.titleBar != nil && w.titleBarVisible {
@@ -1242,7 +1276,9 @@ func (w *Window) bindInput() {
 		})
 	}
 	w.w.OnResized = func(wpx, hpx int32) {
-		deliver(&platform.Event{Type: platform.EventResize, W: wpx, H: hpx})
+		scale := w.Scale()
+		deliver(&platform.Event{Type: platform.EventResize,
+			W: int32(float32(wpx) / scale), H: int32(float32(hpx) / scale)})
 	}
 	if os.Getenv("MEUI_LAYOUT_DEBUG") != "" {
 		fmt.Printf("[bindInput] hooks assigned: onMouseDown=%v\n", w.w.OnMouseDown != nil)

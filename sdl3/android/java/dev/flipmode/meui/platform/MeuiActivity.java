@@ -156,6 +156,21 @@ public class MeuiActivity extends SDLActivity {
         return true;
     }
 
+    // --- display density --------------------------------------------------
+
+    /**
+     * The display density in thousandths (2625 for a 2.625x phone).
+     *
+     * <p>Returned as an int because the JNI bridge only has int/string calls.
+     * Zero when the activity does not exist yet, which the Go side treats as
+     * scale 1 rather than dividing by zero.
+     */
+    public static int densityMilli() {
+        android.content.res.Resources r = mSingleton != null
+            ? mSingleton.getResources() : android.content.res.Resources.getSystem();
+        return Math.round(r.getDisplayMetrics().density * 1000f);
+    }
+
     // --- the IME ----------------------------------------------------------
 
     /**

@@ -15,17 +15,40 @@ var (
 
 // --- platform.Window: desktop defaults for the mobile-capable surface ------
 
-// Scale reports the window's DPI scale. Desktop SDL3 reports 1.0, matching
-// the existing behaviour; real per-display DPI is a P5 item, and the seam
-// method exists now so callers can be written against it.
-func (w *Window) Scale() float32 { return 1 }
+// windowScaleFn, when a backend installs one, reports the physical-pixel
+// density of the window (1.0 = one logical unit per pixel). Android installs
+// it from the activity's DisplayMetrics.
+var windowScaleFn func() float32
+
+// Scale reports the window's physical-pixel density. Desktop SDL3 reports 1.0;
+// Android reports 2.625 on the Pixel 6 AVD, which is what makes a 1080px
+// window a 411dp surface instead of a 1080dp one.
+func (w *Window) Scale() float32 {
+	if w == nil {
+		return 1
+	}
+	if w.scale > 0 {
+		return w.scale
+	}
+	if windowScaleFn != nil {
+		if s := windowScaleFn(); s > 0 {
+			w.scale = s
+			return s
+		}
+	}
+	return 1
+}
 
 // Insets returns the safe-area insets. Zero on desktop; mobile backends fill
 // them in and dispatch SetOnInsets.
 // FormFactor derives the behaviour axis from the window's own size and scale, so a
 // resized desktop window becomes a phone without anything having to tell it.
 func (w *Window) FormFactor() platform.FormFactor {
-	return platform.FormFactorFor(float32(w.Width()), float32(w.Height()), w.Scale())
+	if w == nil || w.w == nil {
+		return platform.FormFactorDesktop
+	}
+	// Physical pixels and their density, not the already-divided logical size.
+	return platform.FormFactorFor(float32(w.w.Width()), float32(w.w.Height()), w.Scale())
 }
 
 func (w *Window) Insets() platform.Insets {
@@ -38,13 +61,15 @@ func (w *Window) Insets() platform.Insets {
 // safeInsets turns SDL's safe area into insets for a window of the given pixel
 // size, plus the on-screen keyboard when the backend can report it.
 func (w *Window) safeInsets(wpx, hpx int32) platform.Insets {
+	in := platform.Insets{}
+	gotSafe := false
 	if safeInsetsFn != nil {
-		if in, ok := safeInsetsFn(); ok {
-			return withKeyboardInset(in)
+		if si, ok := safeInsetsFn(); ok {
+			in = si
+			gotSafe = true
 		}
 	}
-	in := platform.Insets{}
-	if w != nil && w.w != nil && wpx > 0 && hpx > 0 {
+	if !gotSafe && w != nil && w.w != nil && wpx > 0 && hpx > 0 {
 		if sx, sy, sw, sh, ok := w.w.Native().SafeArea(); ok {
 			in = insetsFromSafeArea(wpx, hpx, sx, sy, sw, sh)
 		}
@@ -52,7 +77,15 @@ func (w *Window) safeInsets(wpx, hpx int32) platform.Insets {
 		// would move content on every device that did not need it. The keyboard
 		// below is still applied, because it does not come from the safe area.
 	}
-	return withKeyboardInset(in)
+	in = withKeyboardInset(in)
+	if s := w.Scale(); s > 1 {
+		in.Left /= s
+		in.Right /= s
+		in.Top /= s
+		in.Bottom /= s
+		in.Keyboard /= s
+	}
+	return in
 }
 
 // safeInsetsFn, when a backend installs one, reports the system-bar and
