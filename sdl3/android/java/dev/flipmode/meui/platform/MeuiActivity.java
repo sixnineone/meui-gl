@@ -183,6 +183,23 @@ public class MeuiActivity extends SDLActivity {
     /** The IME inset from the most recent inset dispatch; see {@link #keyboardInset}. */
     private static volatile int sKeyboardInset = 0;
 
+    // System-bar + display-cutout insets, captured from the same dispatch. Unlike
+    // SDL's safe area these deliberately EXCLUDE the side system-gesture regions:
+    // drawing under an edge-back gesture is normal, and including those regions
+    // letterboxed the content by 78px on each side of a 1080px phone.
+    private static volatile int sSafeLeft = 0;
+    private static volatile int sSafeTop = 0;
+    private static volatile int sSafeRight = 0;
+    private static volatile int sSafeBottom = 0;
+    private static volatile boolean sSafeKnown = false;
+
+    // -1 means "no dispatch yet" (or API < 30), so the Go side falls back to
+    // SDL's safe area rather than treating an uninitialised zero as full screen.
+    public static int safeInsetLeft() { return sSafeKnown ? sSafeLeft : -1; }
+    public static int safeInsetTop() { return sSafeKnown ? sSafeTop : -1; }
+    public static int safeInsetRight() { return sSafeKnown ? sSafeRight : -1; }
+    public static int safeInsetBottom() { return sSafeKnown ? sSafeBottom : -1; }
+
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -197,6 +214,13 @@ public class MeuiActivity extends SDLActivity {
             @Override
             public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
                 sKeyboardInset = insets.getInsets(WindowInsets.Type.ime()).bottom;
+                android.graphics.Insets safe = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                sSafeLeft = safe.left;
+                sSafeTop = safe.top;
+                sSafeRight = safe.right;
+                sSafeBottom = safe.bottom;
+                sSafeKnown = true;
                 // Returned UNCHANGED, not consumed: consuming them here would starve
                 // SDL's own surface listener and the toolkit's safe area would go to
                 // zero.

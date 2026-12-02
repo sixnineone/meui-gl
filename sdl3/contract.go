@@ -38,6 +38,11 @@ func (w *Window) Insets() platform.Insets {
 // safeInsets turns SDL's safe area into insets for a window of the given pixel
 // size, plus the on-screen keyboard when the backend can report it.
 func (w *Window) safeInsets(wpx, hpx int32) platform.Insets {
+	if safeInsetsFn != nil {
+		if in, ok := safeInsetsFn(); ok {
+			return withKeyboardInset(in)
+		}
+	}
 	in := platform.Insets{}
 	if w != nil && w.w != nil && wpx > 0 && hpx > 0 {
 		if sx, sy, sw, sh, ok := w.w.Native().SafeArea(); ok {
@@ -49,6 +54,12 @@ func (w *Window) safeInsets(wpx, hpx int32) platform.Insets {
 	}
 	return withKeyboardInset(in)
 }
+
+// safeInsetsFn, when a backend installs one, reports the system-bar and
+// display-cutout insets directly. Android installs it so side gesture regions do
+// not become content margins; a backend that does not install it falls back to
+// SDL's conservative safe area.
+var safeInsetsFn func() (platform.Insets, bool)
 
 // keyboardInsetFn, when a backend installs one, reports the on-screen keyboard's
 // height in the window's pixels. It is nil on a desktop, which has no IME, and the
