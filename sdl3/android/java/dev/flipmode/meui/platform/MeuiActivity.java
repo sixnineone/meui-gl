@@ -220,6 +220,13 @@ public class MeuiActivity extends SDLActivity {
                 sSafeTop = safe.top;
                 sSafeRight = safe.right;
                 sSafeBottom = safe.bottom;
+                // The navigation bar reports 0 while it is hidden, but the
+                // mandatory gesture strip is still there. Keep labels out of it.
+                int gestureBottom = insets.getInsets(
+                    WindowInsets.Type.mandatorySystemGestures()).bottom;
+                if (gestureBottom > sSafeBottom) {
+                    sSafeBottom = gestureBottom;
+                }
                 sSafeKnown = true;
                 // Returned UNCHANGED, not consumed: consuming them here would starve
                 // SDL's own surface listener and the toolkit's safe area would go to
