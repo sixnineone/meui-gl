@@ -443,6 +443,17 @@ func (w *Window) SetTitle(t string) {
 	}
 }
 
+// SetBackgroundColor sets the framebuffer clear color. Mobile hosts use the
+// theme's page color so the window painted around the safe-area content does
+// not read as a black letterbox (the content tree itself still starts at the
+// safe-area origin).
+func (w *Window) SetBackgroundColor(c graphics.Color) {
+	if w == nil || w.w == nil {
+		return
+	}
+	w.w.Background = mobilegles.Color(c)
+}
+
 // ContentRect returns the content rectangle in window-local
 // coordinates. Defaults to (0, 0, 1280, 720) for a new window.
 func (w *Window) ContentRect() graphics.Rect {
