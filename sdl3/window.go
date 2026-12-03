@@ -1314,7 +1314,7 @@ func (w *Window) bindInput() {
 // Escape itself, so the toolkit's universal Escape — cancel a drag, dismiss a dialog, close a dropdown
 // — was unreachable in every desktop app, and Escape destroyed the window with its dialog still open.
 func (w *Window) dispatchKeyDown(key mobilegles.Keycode, mod mobilegles.KeyMod, repeat bool, deliver func(*platform.Event) bool) bool {
-	actions := keymap.Default().MatchAll(key, mod)
+	actions := keymap.Default().MatchAll(platform.KeyCode(key), platform.Modifiers(mod))
 	ev := &platform.Event{Type: platform.EventKeyDown, Key: platform.KeyCode(key), Mods: platform.Modifiers(mod), Repeat: repeat}
 	if len(actions) > 0 {
 		ev.Actions = actions
