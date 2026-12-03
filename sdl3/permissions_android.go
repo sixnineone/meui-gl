@@ -39,6 +39,18 @@ static int meui_android_permission_request(const char* permission) {
 	return meui_call_bool_str("requestPermission", permission);
 }
 
+static int meui_android_permission_state(const char* permission) {
+	return meui_call_int_str("permissionState", permission);
+}
+
+static int meui_android_should_explain(const char* permission) {
+	return meui_call_bool_str("shouldExplainPermission", permission);
+}
+
+static int meui_android_sdk_int(void) {
+	return meui_call_int("sdkInt");
+}
+
 // The first grant result, or -3 when the array is empty.
 static int meui_grant_result(JNIEnv* env, jintArray grantResults) {
 	if (env == NULL || grantResults == NULL) return -3;
@@ -64,9 +76,10 @@ var permissionTimeout = func() <-chan time.Time {
 	return time.After(2 * time.Minute)
 }
 
-// permissionAndroidNames maps the seam's neutral permissions onto Android's
-// manifest strings. A permission the platform does not have is absent, which is
-// what makes Permissions.Known() honest rather than a guess.
+// permissionAndroidNames is the base mapping. Some names depend on API level
+// (notification permission, media/storage, Bluetooth), so the resolver below
+// applies the platform's fallbacks rather than pretending API 33 names exist
+// on API 26.
 var permissionAndroidNames = map[platform.Permission]string{
 	platform.PermissionCamera:             "android.permission.CAMERA",
 	platform.PermissionMicrophone:         "android.permission.RECORD_AUDIO",
@@ -78,9 +91,68 @@ var permissionAndroidNames = map[platform.Permission]string{
 	platform.PermissionContacts:           "android.permission.READ_CONTACTS",
 	platform.PermissionCalendar:           "android.permission.READ_CALENDAR",
 	platform.PermissionPhotos:             "android.permission.READ_MEDIA_IMAGES",
-	platform.PermissionStorageRead:        "android.permission.READ_EXTERNAL_STORAGE",
 	platform.PermissionVibrate:            "android.permission.VIBRATE",
 	platform.PermissionMotion:             "android.permission.ACTIVITY_RECOGNITION",
+	platform.PermissionStorageRead:        "android.permission.READ_EXTERNAL_STORAGE",
+}
+
+var androidSDKOnce sync.Once
+var androidSDK int
+
+func androidSDKLevel() int {
+	androidSDKOnce.Do(func() {
+		androidSDK = int(C.meui_android_sdk_int())
+	})
+	return androidSDK
+}
+
+// permissionAndroidName resolves the neutral permission for this API level.
+func permissionAndroidName(p platform.Permission) (string, bool) {
+	api := androidSDKLevel()
+	switch p {
+	case platform.PermissionNotifications:
+		if api >= 33 {
+			return permissionAndroidNames[p], true
+		}
+		return "", false // handled by notificationsSupported/areNotificationsEnabled
+	case platform.PermissionLocationBackground:
+		if api < 29 {
+			return "", false
+		}
+	case platform.PermissionBluetooth:
+		if api < 31 {
+			return "android.permission.BLUETOOTH", true
+		}
+	case platform.PermissionBluetoothScan:
+		if api < 31 {
+			return "android.permission.BLUETOOTH_ADMIN", true
+		}
+	case platform.PermissionPhotos:
+		if api < 33 {
+			return "android.permission.READ_EXTERNAL_STORAGE", true
+		}
+	case platform.PermissionStorageRead:
+		if api >= 33 {
+			return "", false
+		}
+		return "android.permission.READ_EXTERNAL_STORAGE", true
+	case platform.PermissionMotion:
+		if api < 29 {
+			return "", false
+		}
+	}
+	n, ok := permissionAndroidNames[p]
+	return n, ok
+}
+
+func installTimePermission(p platform.Permission) bool {
+	switch p {
+	case platform.PermissionVibrate:
+		return true
+	case platform.PermissionBluetooth, platform.PermissionBluetoothScan:
+		return androidSDKLevel() < 31
+	}
+	return false
 }
 
 // permissionResult carries one answer from the JNI callback to Request. Buffered,
@@ -113,14 +185,17 @@ type androidPermissions struct {
 }
 
 func androidPermissionName(p platform.Permission) (string, bool) {
-	n, ok := permissionAndroidNames[p]
-	return n, ok
+	return permissionAndroidName(p)
 }
 
 func (a *androidPermissions) Known() []platform.Permission {
 	out := make([]platform.Permission, 0, len(permissionAndroidNames))
 	for p := range permissionAndroidNames {
-		out = append(out, p)
+		if _, ok := permissionAndroidName(p); ok {
+			out = append(out, p)
+		} else if p == platform.PermissionNotifications && androidSDKLevel() < 33 {
+			out = append(out, p)
+		}
 	}
 	return out
 }
@@ -128,25 +203,55 @@ func (a *androidPermissions) Known() []platform.Permission {
 func (a *androidPermissions) Status(p platform.Permission) platform.PermissionStatus {
 	name, ok := androidPermissionName(p)
 	if !ok {
+		if p == platform.PermissionNotifications && androidSDKLevel() < 33 {
+			if jniBool(callBool("notificationsSupported")) {
+				return platform.PermissionGranted
+			}
+			return platform.PermissionRestricted
+		}
 		return platform.PermissionUnavailable
+	}
+	if installTimePermission(p) {
+		cname := C.CString(name)
+		defer C.free(unsafe.Pointer(cname))
+		switch int(C.meui_android_permission_status(cname)) {
+		case 0:
+			return platform.PermissionGranted
+		case -2:
+			return platform.PermissionUnknown
+		default:
+			return platform.PermissionDenied
+		}
 	}
 	cname := C.CString(name)
 	defer C.free(unsafe.Pointer(cname))
-	switch int(C.meui_android_permission_status(cname)) {
+	switch int(C.meui_android_permission_state(cname)) {
 	case 0:
 		return platform.PermissionGranted
-	case -1:
-		// Android reports DENIED both for "never asked" and for "asked and
-		// refused", and the difference is only visible through
-		// shouldShowRequestPermissionRationale, which needs the activity and a
-		// JNI call of its own. Denied is the honest answer for both: an app that
-		// wants to distinguish them should Request and look at the result.
+	case 1:
+		return platform.PermissionNotDetermined
+	case 2:
 		return platform.PermissionDenied
+	case 3:
+		return platform.PermissionRestricted
 	case -2:
-		return platform.PermissionUnknown // no activity yet
+		return platform.PermissionUnknown
 	default:
 		return platform.PermissionUnknown
 	}
+}
+
+// ShouldExplain reports Android's own rationale recommendation. It is false
+// before the first ask and after "don't ask again", which is exactly the
+// distinction the coarse status cannot carry.
+func (a *androidPermissions) ShouldExplain(p platform.Permission) bool {
+	name, ok := permissionAndroidName(p)
+	if !ok || installTimePermission(p) {
+		return false
+	}
+	cname := C.CString(name)
+	defer C.free(unsafe.Pointer(cname))
+	return jniBool(int(C.meui_android_should_explain(cname)))
 }
 
 func (a *androidPermissions) Request(p platform.Permission) platform.PermissionStatus {
@@ -190,8 +295,8 @@ func (a *androidPermissions) Request(p platform.Permission) platform.PermissionS
 	}
 
 	select {
-	case st := <-permissionResult:
-		return st
+	case <-permissionResult:
+		return a.Status(p)
 	case <-permissionTimeout():
 		// No answer: the dialog was dismissed, or the activity went away.
 		return a.Status(p)

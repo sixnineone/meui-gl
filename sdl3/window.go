@@ -1275,6 +1275,22 @@ func (w *Window) bindInput() {
 			CompLength: length,
 		})
 	}
+	registerLifecycleWindow(w)
+	w.w.OnAppPause = func() {
+		w.emitLifecycle(platform.LifecycleEvent{Kind: platform.LifecyclePause}, platform.LifecycleBackground)
+	}
+	w.w.OnAppResume = func() {
+		w.emitLifecycle(platform.LifecycleEvent{Kind: platform.LifecycleResume}, platform.LifecycleActive)
+	}
+	w.w.OnOrientationChanged = func(v int) {
+		appOrientation.set(orientationFromSDL(v))
+	}
+	w.w.OnAppLowMemory = func() {
+		w.emitLifecycle(platform.LifecycleEvent{Kind: platform.LifecycleLowMemory}, appLifecycle.State())
+	}
+	w.w.OnAppTerminating = func() {
+		w.emitLifecycle(platform.LifecycleEvent{Kind: platform.LifecycleDestroy}, platform.LifecycleTerminating)
+	}
 	w.w.OnResized = func(wpx, hpx int32) {
 		scale := w.Scale()
 		deliver(&platform.Event{Type: platform.EventResize,

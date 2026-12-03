@@ -214,6 +214,10 @@ func installDisplayLookup() {
 // DisplayOrientation reports how the display is held. It is per-display; the
 // primary is the useful default for an app.
 func (a *App) DisplayOrientation() platform.Orientation {
+	return sdlOrientationValue()
+}
+
+func sdlOrientationValue() platform.Orientation {
 	if loadSDLPlatform() != nil || SDL_GetCurrentDisplayOrientation == nil {
 		return platform.OrientationUnknown
 	}
@@ -348,7 +352,7 @@ func (s *sdlHaptics) Play(effect platform.Haptic) error {
 	return nil
 }
 
-func (a *App) Haptics() (platform.Haptics, bool) {
+func (a *App) sdlHapticsAccessor() (platform.Haptics, bool) {
 	if loadSDLPlatform() != nil || SDL_GetHaptics == nil {
 		return nil, false
 	}
@@ -537,7 +541,7 @@ func (s *sdlSensors) installDispatch() {
 	})
 }
 
-func (a *App) Sensors() (platform.Sensors, bool) {
+func (a *App) sdlSensors() (platform.Sensors, bool) {
 	if loadSDLPlatform() != nil || SDL_GetSensors == nil {
 		return nil, false
 	}

@@ -6,6 +6,7 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
@@ -16,6 +17,10 @@ import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.os.Build;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.os.CancellationSignal;
 import android.view.View;
 import android.view.Window;
@@ -47,6 +52,7 @@ public class MeuiActivity extends SDLActivity {
     public static final int REQUEST_CODE = 0x4D65; // 'Me'
 
     private static final String CHANNEL_ID = "meui.default";
+    private static final String PERMISSION_PREFS = "meui.permissions";
 
     private static native void nativePermissionResult(int requestCode, int[] grantResults);
 
@@ -251,6 +257,60 @@ public class MeuiActivity extends SDLActivity {
         });
     }
 
+    private static boolean sNetworkCallback;
+
+    private static native void nativeConnectivityChanged(int online, int metered, int type);
+
+    /** Install the network callback once; safe to call before the activity exists. */
+    public static boolean ensureNetworkCallback() {
+        Activity a = mSingleton;
+        if (a == null) return false;
+        synchronized (MeuiActivity.class) {
+            if (sNetworkCallback) return true;
+            ConnectivityManager cm =
+                    (ConnectivityManager) a.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            try {
+                cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                    @Override public void onAvailable(Network n) { pushNetwork(); }
+                    @Override public void onLost(Network n) { pushNetwork(); }
+                    @Override public void onCapabilitiesChanged(Network n, NetworkCapabilities c) {
+                        pushNetwork();
+                    }
+                });
+                sNetworkCallback = true;
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+    }
+
+    private static void pushNetwork() {
+        nativeConnectivityChanged(
+                networkOnline() ? 1 : 0,
+                networkMetered() ? 1 : 0,
+                networkType());
+    }
+
+    /** 0 unknown, 1 none, 2 wifi, 3 cellular, 4 ethernet, 5 vpn, 6 other. */
+    public static int networkType() {
+        Activity a = mSingleton;
+        if (a == null) return 0;
+        ConnectivityManager cm =
+                (ConnectivityManager) a.getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null) return 0;
+        Network n = cm.getActiveNetwork();
+        if (n == null) return 1;
+        NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+        if (caps == null) return 0;
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return 5;
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return 2;
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return 3;
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) return 4;
+        return 6;
+    }
+
     // --- permissions ------------------------------------------------------
 
     /**
@@ -267,6 +327,44 @@ public class MeuiActivity extends SDLActivity {
         return a.checkSelfPermission(permission);
     }
 
+    /** API level as an int; the Go permission mapper uses it for fallbacks. */
+    public static int sdkInt() {
+        return Build.VERSION.SDK_INT;
+    }
+
+    /**
+     * Rich permission state: 0 granted, 1 not determined, 2 denied (rationale
+     * should be shown), 3 blocked ("don't ask again" or policy), -2 no activity.
+     *
+     * <p>Android does not distinguish "never asked" from "asked and refused" in
+     * checkSelfPermission. The requested flag lives in SharedPreferences; the
+     * rationale flag is the platform's own answer.
+     */
+    public static int permissionState(String permission) {
+        Activity a = mSingleton;
+        if (a == null) return -2;
+        if (a.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) {
+            return 0;
+        }
+        boolean asked = a.getSharedPreferences(PERMISSION_PREFS, Context.MODE_PRIVATE)
+                .getBoolean(permission, false);
+        if (!asked) return 1;
+        return a.shouldShowRequestPermissionRationale(permission) ? 2 : 3;
+    }
+
+    /** True when Android recommends a rationale before asking again. */
+    public static boolean shouldExplainPermission(String permission) {
+        Activity a = mSingleton;
+        if (a == null) return false;
+        return a.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED
+                && a.shouldShowRequestPermissionRationale(permission);
+    }
+
+    private static void markPermissionAsked(Activity a, String permission) {
+        a.getSharedPreferences(PERMISSION_PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(permission, true).apply();
+    }
+
     /**
      * Ask the user. Safe to call from any thread: runOnUiThread posts the actual
      * request to the Android main thread, which is where requestPermissions
@@ -279,6 +377,7 @@ public class MeuiActivity extends SDLActivity {
         if (a == null) {
             return false;
         }
+        markPermissionAsked(a, permission);
         a.runOnUiThread(new Runnable() {
             @Override
             public void run() {
@@ -286,6 +385,42 @@ public class MeuiActivity extends SDLActivity {
             }
         });
         return true;
+    }
+
+    // --- lifecycle --------------------------------------------------------
+
+    private static native void nativeLifecycleChanged(int state);
+    private static native void nativeAppLowMemory();
+    private static native void nativeOrientationChanged(int orientation);
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        nativeLifecycleChanged(0); // active
+    }
+
+    @Override
+    protected void onPause() {
+        nativeLifecycleChanged(2); // background
+        super.onPause();
+    }
+
+    @Override
+    public void onLowMemory() {
+        nativeAppLowMemory();
+        super.onLowMemory();
+    }
+
+    @Override
+    protected void onDestroy() {
+        nativeLifecycleChanged(3); // terminating
+        super.onDestroy();
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        nativeOrientationChanged(newConfig.orientation);
     }
 
     @Override
@@ -362,6 +497,84 @@ public class MeuiActivity extends SDLActivity {
         return true;
     }
 
+    /** Share one content:// document with an optional caption. */
+    public static boolean shareUri(String uri, String text) {
+        Activity a = mSingleton;
+        if (a == null || uri == null) return false;
+        try {
+            android.net.Uri u = android.net.Uri.parse(uri);
+            String mime = a.getContentResolver().getType(u);
+            if (mime == null || mime.isEmpty()) mime = "application/octet-stream";
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime);
+            send.putExtra(Intent.EXTRA_STREAM, u);
+            if (text != null && !text.isEmpty()) send.putExtra(Intent.EXTRA_TEXT, text);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, null);
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            a.startActivity(chooser);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    // --- media picker -----------------------------------------------------
+
+    private static final int PICK_IMAGE_REQUEST = 4712;
+
+    private static native void nativeImagePicked(String uri);
+
+    /**
+     * Open the system photo picker. API 33+ uses the real photo picker; older
+     * devices fall back to ACTION_OPEN_DOCUMENT, which is still a native picker
+     * and returns a persistable content:// URI.
+     */
+    public static boolean pickImage() {
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                Intent intent;
+                if (Build.VERSION.SDK_INT >= 33) {
+                    intent = new Intent(android.provider.MediaStore.ACTION_PICK_IMAGES);
+                } else {
+                    intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("image/*");
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                }
+                try {
+                    a.startActivityForResult(intent, PICK_IMAGE_REQUEST);
+                } catch (Exception e) {
+                    nativeImagePicked("");
+                }
+            }
+        });
+        return true;
+    }
+
+    @Override
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_IMAGE_REQUEST) return;
+        if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
+            nativeImagePicked("");
+            return;
+        }
+        String uri = data.getData().toString();
+        try {
+            Activity a = mSingleton;
+            if (a != null) {
+                a.getContentResolver().takePersistableUriPermission(
+                        data.getData(), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+        } catch (Exception ignored) {
+        }
+        nativeImagePicked(uri);
+    }
+
     // --- notifications ----------------------------------------------------
 
     /** True when the OS would actually show a notification from this app now. */
@@ -383,31 +596,62 @@ public class MeuiActivity extends SDLActivity {
      * permission prompt belongs to the app's flow, not to a side effect.
      */
     public static boolean notify(String title, String body, int id) {
+        return notifyEx(title, body, id, "meui.default", 1, "");
+    }
+
+    /**
+     * Post with an explicit channel, importance (0 low, 1 default, 2 high) and
+     * optional deep-link data. The channel is created once; Android does not
+     * change a channel's importance afterwards.
+     */
+    public static boolean notifyEx(String title, String body, int id,
+                                   String channel, int importance, String data) {
         Activity a = mSingleton;
-        if (a == null) {
-            return false;
-        }
+        if (a == null) return false;
         NotificationManager nm =
                 (NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null || !nm.areNotificationsEnabled()) {
-            return false;
-        }
+        if (nm == null || !nm.areNotificationsEnabled()) return false;
+        if (channel == null || channel.isEmpty()) channel = "meui.default";
         Notification.Builder b;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel ch = new NotificationChannel(
-                    CHANNEL_ID, "MeUi", NotificationManager.IMPORTANCE_DEFAULT);
+            int imp = importance == 2 ? NotificationManager.IMPORTANCE_HIGH
+                    : importance == 0 ? NotificationManager.IMPORTANCE_LOW
+                    : NotificationManager.IMPORTANCE_DEFAULT;
+            NotificationChannel ch = new NotificationChannel(channel, channel, imp);
             nm.createNotificationChannel(ch);
-            b = new Notification.Builder(a, CHANNEL_ID);
+            b = new Notification.Builder(a, channel);
         } else {
             b = new Notification.Builder(a);
         }
         b.setContentTitle(title).setContentText(body)
-                .setSmallIcon(android.R.drawable.ic_dialog_info);
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setAutoCancel(true);
+        if (data != null && !data.isEmpty()) {
+            Intent open = new Intent(a, a.getClass());
+            open.setData(android.net.Uri.parse(data));
+            open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            android.app.PendingIntent pi = android.app.PendingIntent.getActivity(
+                    a, id, open,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                            | android.app.PendingIntent.FLAG_IMMUTABLE);
+            b.setContentIntent(pi);
+        }
         try {
             nm.notify(id, b.build());
         } catch (SecurityException e) {
             return false;
         }
+        return true;
+    }
+
+    /** Remove a notification by id. */
+    public static boolean cancelNotification(int id) {
+        Activity a = mSingleton;
+        if (a == null) return false;
+        NotificationManager nm =
+                (NotificationManager) a.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return false;
+        nm.cancel(id);
         return true;
     }
 
@@ -467,6 +711,358 @@ public class MeuiActivity extends SDLActivity {
             best.getAccuracy(),
             System.currentTimeMillis() - best.getTime(),
         };
+    }
+
+    // --- deep links -------------------------------------------------------
+
+    private static native void nativeDeepLink(String url);
+
+    /** The URI that launched this activity, or null. */
+    public static String initialDeepLink() {
+        Activity a = mSingleton;
+        if (a == null || a.getIntent() == null) return null;
+        return a.getIntent().getDataString();
+    }
+
+    @Override
+    public void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getDataString() != null) {
+            nativeDeepLink(intent.getDataString());
+        }
+    }
+
+    // --- secure storage ---------------------------------------------------
+
+    private static final String SECURE_PREFS = "meui.secure";
+    private static final String SECURE_KEY_ALIAS = "meui.secure.key";
+
+    private static javax.crypto.SecretKey secureKey() throws Exception {
+        java.security.KeyStore ks = java.security.KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        if (!ks.containsAlias(SECURE_KEY_ALIAS)) {
+            javax.crypto.KeyGenerator kg = javax.crypto.KeyGenerator.getInstance(
+                    "AES", "AndroidKeyStore");
+            kg.init(new android.security.keystore.KeyGenParameterSpec.Builder(
+                    SECURE_KEY_ALIAS,
+                    android.security.keystore.KeyProperties.PURPOSE_ENCRYPT
+                            | android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(
+                            android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build());
+            kg.generateKey();
+        }
+        return (javax.crypto.SecretKey) ks.getKey(SECURE_KEY_ALIAS, null);
+    }
+
+    public static boolean secureSet(String key, byte[] value) {
+        Activity a = mSingleton;
+        if (a == null || key == null || value == null) return false;
+        try {
+            javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(javax.crypto.Cipher.ENCRYPT_MODE, secureKey());
+            byte[] iv = c.getIV();
+            byte[] ct = c.doFinal(value);
+            byte[] packed = new byte[1 + iv.length + ct.length];
+            packed[0] = (byte) iv.length;
+            System.arraycopy(iv, 0, packed, 1, iv.length);
+            System.arraycopy(ct, 0, packed, 1 + iv.length, ct.length);
+            String encoded = android.util.Base64.encodeToString(packed, android.util.Base64.NO_WRAP);
+            a.getSharedPreferences(SECURE_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(key, encoded).apply();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static byte[] secureGet(String key) {
+        Activity a = mSingleton;
+        if (a == null || key == null) return null;
+        String encoded = a.getSharedPreferences(SECURE_PREFS, Context.MODE_PRIVATE)
+                .getString(key, null);
+        if (encoded == null) return null;
+        try {
+            byte[] packed = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP);
+            if (packed.length < 2) return null;
+            int ivLen = packed[0] & 0xff;
+            if (ivLen <= 0 || packed.length < 1 + ivLen) return null;
+            byte[] iv = new byte[ivLen];
+            byte[] ct = new byte[packed.length - 1 - ivLen];
+            System.arraycopy(packed, 1, iv, 0, ivLen);
+            System.arraycopy(packed, 1 + ivLen, ct, 0, ct.length);
+            javax.crypto.Cipher c = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            c.init(javax.crypto.Cipher.DECRYPT_MODE, secureKey(),
+                    new javax.crypto.spec.GCMParameterSpec(128, iv));
+            return c.doFinal(ct);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public static boolean secureDelete(String key) {
+        Activity a = mSingleton;
+        if (a == null || key == null) return false;
+        a.getSharedPreferences(SECURE_PREFS, Context.MODE_PRIVATE)
+                .edit().remove(key).apply();
+        return true;
+    }
+
+    // --- screen -----------------------------------------------------------
+
+    /** Keep the display awake while the app is in front. */
+    public static boolean setKeepAwake(String on) {
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        final boolean keep = "1".equals(on);
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (keep) {
+                    a.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                } else {
+                    a.getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                }
+            }
+        });
+        return true;
+    }
+
+    /** Orientation lock by name: unlocked, portrait, landscape, current. */
+    public static boolean setOrientationLock(String mode) {
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        int value;
+        if ("portrait".equals(mode)) {
+            value = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        } else if ("landscape".equals(mode)) {
+            value = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+        } else if ("current".equals(mode)) {
+            value = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LOCKED;
+        } else {
+            value = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        }
+        final int requested = value;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                a.setRequestedOrientation(requested);
+            }
+        });
+        return true;
+    }
+
+    // --- haptics ----------------------------------------------------------
+
+    public static boolean hapticSupported() {
+        Activity a = mSingleton;
+        if (a == null) return false;
+        if (Build.VERSION.SDK_INT >= 31) {
+            android.os.VibratorManager vm =
+                    (android.os.VibratorManager) a.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            return vm != null && vm.getDefaultVibrator().hasVibrator();
+        }
+        android.os.Vibrator v = (android.os.Vibrator) a.getSystemService(Context.VIBRATOR_SERVICE);
+        return v != null && v.hasVibrator();
+    }
+
+    /** 0 tap, 1 click, 2 success, 3 warning, 4 failure. */
+    public static boolean hapticPlay(int effect) {
+        Activity a = mSingleton;
+        if (a == null) return false;
+        android.os.Vibrator v;
+        if (Build.VERSION.SDK_INT >= 31) {
+            android.os.VibratorManager vm =
+                    (android.os.VibratorManager) a.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+            if (vm == null) return false;
+            v = vm.getDefaultVibrator();
+        } else {
+            v = (android.os.Vibrator) a.getSystemService(Context.VIBRATOR_SERVICE);
+        }
+        if (v == null || !v.hasVibrator()) return false;
+        if (Build.VERSION.SDK_INT >= 29) {
+            int id;
+            switch (effect) {
+                case 0: id = android.os.VibrationEffect.EFFECT_TICK; break;
+                case 1: id = android.os.VibrationEffect.EFFECT_CLICK; break;
+                case 2: id = android.os.VibrationEffect.EFFECT_DOUBLE_CLICK; break;
+                case 3: id = android.os.VibrationEffect.EFFECT_HEAVY_CLICK; break;
+                default: id = android.os.VibrationEffect.EFFECT_HEAVY_CLICK; break;
+            }
+            v.vibrate(android.os.VibrationEffect.createPredefined(id));
+        } else {
+            long ms = effect == 4 ? 120 : effect == 3 ? 45 : effect == 2 ? 60 : 20;
+            v.vibrate(ms);
+        }
+        return true;
+    }
+
+    // --- sensors ----------------------------------------------------------
+
+    private static final java.util.Map<Integer, SensorEventListener> sSensorListeners =
+            new java.util.HashMap<>();
+
+    private static native void nativeSensorData(int kind, float x, float y, float z);
+
+    private static Sensor sensorFor(int kind) {
+        Activity a = mSingleton;
+        if (a == null) return null;
+        SensorManager sm = (SensorManager) a.getSystemService(Context.SENSOR_SERVICE);
+        if (sm == null) return null;
+        switch (kind) {
+            case 0: return sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+            case 1: return sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE);
+            case 2: return sm.getDefaultSensor(Sensor.TYPE_MAGNETIC_FIELD);
+            case 3: return sm.getDefaultSensor(Sensor.TYPE_STEP_COUNTER);
+            case 4: return sm.getDefaultSensor(Sensor.TYPE_PRESSURE);
+            default: return null;
+        }
+    }
+
+    public static boolean sensorAvailable(int kind) {
+        return sensorFor(kind) != null;
+    }
+
+    public static boolean startSensor(final int kind) {
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        synchronized (MeuiActivity.class) {
+            if (sSensorListeners.containsKey(kind)) return true;
+            final Sensor s = sensorFor(kind);
+            if (s == null) return false;
+            SensorEventListener l = new SensorEventListener() {
+                @Override public void onSensorChanged(SensorEvent e) {
+                    float x = e.values.length > 0 ? e.values[0] : 0f;
+                    float y = e.values.length > 1 ? e.values[1] : 0f;
+                    float z = e.values.length > 2 ? e.values[2] : 0f;
+                    nativeSensorData(kind, x, y, z);
+                }
+                @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
+            };
+            SensorManager sm = (SensorManager) a.getSystemService(Context.SENSOR_SERVICE);
+            if (sm == null || !sm.registerListener(l, s, SensorManager.SENSOR_DELAY_GAME)) {
+                return false;
+            }
+            sSensorListeners.put(kind, l);
+            return true;
+        }
+    }
+
+    public static boolean stopSensor(int kind) {
+        Activity a = mSingleton;
+        synchronized (MeuiActivity.class) {
+            SensorEventListener l = sSensorListeners.remove(kind);
+            if (l == null) return true;
+            if (a != null) {
+                SensorManager sm = (SensorManager) a.getSystemService(Context.SENSOR_SERVICE);
+                if (sm != null) sm.unregisterListener(l);
+            }
+            return true;
+        }
+    }
+
+    // --- device info ------------------------------------------------------
+
+    /**
+     * Stable device/app description, newline-separated:
+     * manufacturer, model, OS version, locale, package, versionName, versionCode.
+     */
+    public static String deviceInfo() {
+        Activity a = mSingleton;
+        if (a == null) return "";
+        String versionName = "";
+        String versionCode = "";
+        try {
+            android.content.pm.PackageInfo pi = a.getPackageManager()
+                    .getPackageInfo(a.getPackageName(), 0);
+            versionName = pi.versionName == null ? "" : pi.versionName;
+            versionCode = Long.toString(
+                    Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode);
+        } catch (Exception ignored) {
+        }
+        return Build.MANUFACTURER + "\n"
+                + Build.MODEL + "\n"
+                + "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\n"
+                + java.util.Locale.getDefault().toLanguageTag() + "\n"
+                + a.getPackageName() + "\n"
+                + versionName + "\n"
+                + versionCode;
+    }
+
+    // --- files ------------------------------------------------------------
+
+    /** The app-private files directory, used as platform.AppDataDir's answer. */
+    public static String filesDir() {
+        Activity a = mSingleton;
+        if (a == null) return "";
+        java.io.File f = a.getFilesDir();
+        return f == null ? "" : f.getAbsolutePath();
+    }
+
+    /**
+     * Read a content:// document through the activity's ContentResolver.
+     *
+     * <p>Returns null on failure. The Go FileIO bridge copies the bytes and
+     * releases this array immediately; documents should still be read
+     * incrementally if they are large, but the seam's current FileIO contract is
+     * whole-file.
+     */
+    public static byte[] readUri(String uri) {
+        Activity a = mSingleton;
+        if (a == null || uri == null) return null;
+        try {
+            java.io.InputStream in = a.getContentResolver().openInputStream(
+                    android.net.Uri.parse(uri));
+            if (in == null) return null;
+            try {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                return out.toByteArray();
+            } finally {
+                in.close();
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Write a content:// document through the ContentResolver, truncating it. */
+    public static boolean writeUri(String uri, byte[] data) {
+        Activity a = mSingleton;
+        if (a == null || uri == null || data == null) return false;
+        try {
+            java.io.OutputStream out = a.getContentResolver().openOutputStream(
+                    android.net.Uri.parse(uri), "wt");
+            if (out == null) return false;
+            try {
+                out.write(data);
+                out.flush();
+                return true;
+            } finally {
+                out.close();
+            }
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Take a persistable read/write grant for a document the user chose. A
+     * content:// URI restored from a saved recent list is dead without this.
+     */
+    public static boolean persistUri(String uri) {
+        Activity a = mSingleton;
+        if (a == null || uri == null) return false;
+        try {
+            a.getContentResolver().takePersistableUriPermission(
+                    android.net.Uri.parse(uri),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            return true;
+        } catch (SecurityException e) {
+            return false;
+        }
     }
 
     // --- biometrics -------------------------------------------------------

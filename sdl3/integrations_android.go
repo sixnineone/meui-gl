@@ -12,6 +12,14 @@ package sdl3
 /*
 #include "android_jni_helpers.h"
 
+static int meui_android_network_ensure(void) {
+	return meui_call_bool("ensureNetworkCallback");
+}
+
+static int meui_android_network_type(void) {
+	return meui_call_int("networkType");
+}
+
 static int meui_share_text(const char* text, const char* url) {
 	JNIEnv* env = meui_jni_env();
 	if (env == NULL) return MEUI_JNI_FAILED;
@@ -30,20 +38,58 @@ static int meui_share_text(const char* text, const char* url) {
 	return r ? 1 : 0;
 }
 
-static int meui_notify(const char* title, const char* body, int id) {
+static int meui_share_uri(const char* uri, const char* text) {
 	JNIEnv* env = meui_jni_env();
 	if (env == NULL) return MEUI_JNI_FAILED;
 	jclass cls = meui_activity_class(env);
 	if (cls == NULL) return MEUI_JNI_NO_ACTIVITY;
-	jmethodID mid = (*env)->GetStaticMethodID(env, cls, "notify",
-		"(Ljava/lang/String;Ljava/lang/String;I)Z");
+	jmethodID mid = (*env)->GetStaticMethodID(env, cls, "shareUri",
+		"(Ljava/lang/String;Ljava/lang/String;)Z");
+	if (mid == NULL) { (*env)->ExceptionClear(env); return MEUI_JNI_FAILED; }
+	jstring u = (*env)->NewStringUTF(env, uri);
+	jstring t = (*env)->NewStringUTF(env, text);
+	if (u == NULL || t == NULL) { (*env)->ExceptionClear(env); return MEUI_JNI_FAILED; }
+	jboolean r = (*env)->CallStaticBooleanMethod(env, cls, mid, u, t);
+	(*env)->DeleteLocalRef(env, u);
+	(*env)->DeleteLocalRef(env, t);
+	if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return MEUI_JNI_FAILED; }
+	return r ? 1 : 0;
+}
+
+static int meui_notify_ex(const char* title, const char* body, int id,
+		const char* channel, int importance, const char* data) {
+	JNIEnv* env = meui_jni_env();
+	if (env == NULL) return MEUI_JNI_FAILED;
+	jclass cls = meui_activity_class(env);
+	if (cls == NULL) return MEUI_JNI_NO_ACTIVITY;
+	jmethodID mid = (*env)->GetStaticMethodID(env, cls, "notifyEx",
+		"(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;ILjava/lang/String;)Z");
 	if (mid == NULL) { (*env)->ExceptionClear(env); return MEUI_JNI_FAILED; }
 	jstring t = (*env)->NewStringUTF(env, title);
 	jstring b = (*env)->NewStringUTF(env, body);
-	if (t == NULL || b == NULL) { (*env)->ExceptionClear(env); return MEUI_JNI_FAILED; }
-	jboolean r = (*env)->CallStaticBooleanMethod(env, cls, mid, t, b, (jint)id);
+	jstring c = (*env)->NewStringUTF(env, channel);
+	jstring d = (*env)->NewStringUTF(env, data);
+	if (t == NULL || b == NULL || c == NULL || d == NULL) {
+		(*env)->ExceptionClear(env);
+		return MEUI_JNI_FAILED;
+	}
+	jboolean r = (*env)->CallStaticBooleanMethod(env, cls, mid, t, b, (jint)id, c, (jint)importance, d);
 	(*env)->DeleteLocalRef(env, t);
 	(*env)->DeleteLocalRef(env, b);
+	(*env)->DeleteLocalRef(env, c);
+	(*env)->DeleteLocalRef(env, d);
+	if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return MEUI_JNI_FAILED; }
+	return r ? 1 : 0;
+}
+
+static int meui_cancel_notification(int id) {
+	JNIEnv* env = meui_jni_env();
+	if (env == NULL) return MEUI_JNI_FAILED;
+	jclass cls = meui_activity_class(env);
+	if (cls == NULL) return MEUI_JNI_NO_ACTIVITY;
+	jmethodID mid = (*env)->GetStaticMethodID(env, cls, "cancelNotification", "(I)Z");
+	if (mid == NULL) { (*env)->ExceptionClear(env); return MEUI_JNI_FAILED; }
+	jboolean r = (*env)->CallStaticBooleanMethod(env, cls, mid, (jint)id);
 	if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return MEUI_JNI_FAILED; }
 	return r ? 1 : 0;
 }
@@ -53,6 +99,7 @@ import "C"
 import (
 	"fmt"
 	"log"
+	"sync"
 	"unsafe"
 
 	"github.com/sixnineone/meui/platform"
@@ -78,15 +125,124 @@ func callBool(name string) int {
 
 type androidConnectivity struct{}
 
+var androidNetwork = &networkBroker{subs: map[int]func(platform.ConnectivityInfo){}}
+
+type networkBroker struct {
+	mu       sync.Mutex
+	last     platform.ConnectivityInfo
+	haveLast bool
+	subs     map[int]func(platform.ConnectivityInfo)
+	next     int
+}
+
+func (b *networkBroker) set(info platform.ConnectivityInfo) {
+	b.mu.Lock()
+	if b.haveLast && b.last == info {
+		b.mu.Unlock()
+		return
+	}
+	b.last, b.haveLast = info, true
+	subs := make([]func(platform.ConnectivityInfo), 0, len(b.subs))
+	for _, fn := range b.subs {
+		subs = append(subs, fn)
+	}
+	b.mu.Unlock()
+	for _, fn := range subs {
+		fn(info)
+	}
+}
+
+func (b *networkBroker) OnChange(fn func(platform.ConnectivityInfo)) func() {
+	if fn == nil {
+		return func() {}
+	}
+	_ = jniBool(callBool("ensureNetworkCallback"))
+	current := androidNetworkInfo()
+	b.mu.Lock()
+	id := b.next
+	b.next++
+	b.subs[id] = fn
+	b.mu.Unlock()
+	fn(current)
+	return func() {
+		b.mu.Lock()
+		delete(b.subs, id)
+		b.mu.Unlock()
+	}
+}
+
+func androidNetworkType(v int) platform.NetworkType {
+	switch v {
+	case 1:
+		return platform.NetworkNone
+	case 2:
+		return platform.NetworkWiFi
+	case 3:
+		return platform.NetworkCellular
+	case 4:
+		return platform.NetworkEthernet
+	case 5:
+		return platform.NetworkVPN
+	case 6:
+		return platform.NetworkOther
+	default:
+		return platform.NetworkUnknown
+	}
+}
+
+func androidNetworkInfo() platform.ConnectivityInfo {
+	return platform.ConnectivityInfo{
+		Online:  jniBool(callBool("networkOnline")),
+		Metered: jniBool(callBool("networkMetered")),
+		Type:    androidNetworkType(int(C.meui_android_network_type())),
+	}
+}
+
 // Online reads the active network's capabilities. Both answers come from the
 // same connection manager, so they are consistent with each other.
 func (androidConnectivity) Online() (bool, bool) {
 	return jniBool(callBool("networkOnline")), jniBool(callBool("networkMetered"))
 }
 
+func (androidConnectivity) Info() platform.ConnectivityInfo { return androidNetworkInfo() }
+
+func (androidConnectivity) OnChange(fn func(platform.ConnectivityInfo)) func() {
+	return androidNetwork.OnChange(fn)
+}
+
+//export Java_dev_flipmode_meui_platform_MeuiActivity_nativeConnectivityChanged
+func Java_dev_flipmode_meui_platform_MeuiActivity_nativeConnectivityChanged(env *C.JNIEnv, clazz C.jclass, online C.jint, metered C.jint, typ C.jint) {
+	info := platform.ConnectivityInfo{
+		Online:  online != 0,
+		Metered: metered != 0,
+		Type:    androidNetworkType(int(typ)),
+	}
+	// The callback arrives on a binder/main thread; subscribers are promised the
+	// UI thread, so marshal rather than touching their state from here.
+	platform.InvokeTask(func() { androidNetwork.set(info) })
+}
+
 // --- sharing --------------------------------------------------------------
 
 type androidShare struct{}
+
+func (androidShare) File(ref platform.FileRef, text string) error {
+	if ref.Scheme() != "uri" {
+		return fmt.Errorf("share: Android can share a picked content:// file, not a path")
+	}
+	cu := C.CString(ref.URI())
+	ct := C.CString(text)
+	defer C.free(unsafe.Pointer(cu))
+	defer C.free(unsafe.Pointer(ct))
+	switch int(C.meui_share_uri(cu, ct)) {
+	case 1:
+		return nil
+	case int(C.MEUI_JNI_NO_ACTIVITY):
+		return fmt.Errorf("share: no Android activity yet")
+	default:
+		return fmt.Errorf("share: the platform refused to open a chooser")
+	}
+}
 
 func (androidShare) Text(text, url string) error {
 	ct := C.CString(text)
@@ -112,11 +268,26 @@ func (androidNotifications) Supported() bool {
 }
 
 func (androidNotifications) Post(n platform.Notification) error {
+	channel := n.Channel
+	if channel == "" {
+		channel = "meui.default"
+	}
+	imp := 1
+	switch n.Importance {
+	case platform.NotificationLow:
+		imp = 0
+	case platform.NotificationHigh:
+		imp = 2
+	}
 	ct := C.CString(n.Title)
 	cb := C.CString(n.Body)
+	cc := C.CString(channel)
+	cd := C.CString(n.Data)
 	defer C.free(unsafe.Pointer(ct))
 	defer C.free(unsafe.Pointer(cb))
-	switch int(C.meui_notify(ct, cb, C.int(n.ID))) {
+	defer C.free(unsafe.Pointer(cc))
+	defer C.free(unsafe.Pointer(cd))
+	switch int(C.meui_notify_ex(ct, cb, C.int(n.ID), cc, C.int(imp), cd)) {
 	case 1:
 		return nil
 	case int(C.MEUI_JNI_NO_ACTIVITY):
@@ -126,6 +297,17 @@ func (androidNotifications) Post(n platform.Notification) error {
 		// switching the app's notifications off. Reporting it is the seam's job;
 		// prompting for it is the app's.
 		return fmt.Errorf("notifications: not shown — permission missing or notifications are off")
+	}
+}
+
+func (androidNotifications) Cancel(id int) error {
+	switch int(C.meui_cancel_notification(C.int(id))) {
+	case 1:
+		return nil
+	case int(C.MEUI_JNI_NO_ACTIVITY):
+		return fmt.Errorf("notifications: no Android activity yet")
+	default:
+		return fmt.Errorf("notifications: Android refused to cancel the notification")
 	}
 }
 

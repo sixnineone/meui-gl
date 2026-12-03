@@ -194,6 +194,15 @@ type Window struct {
 	OnGainedFocus FocusCallback
 	OnLostFocus   FocusCallback
 
+	// App lifecycle. OnAppPause/OnAppResume fire when the OS backgrounds or
+	// foregrounds the application; low-memory and terminating are separate
+	// because they demand different work (free caches vs save-and-stop).
+	OnAppPause           func()
+	OnAppResume          func()
+	OnAppLowMemory       func()
+	OnAppTerminating     func()
+	OnOrientationChanged func(orientation int)
+
 	// OnAllowClose fires when the user requests a close. Return
 	// true to permit, false to cancel.
 	OnAllowClose AllowCloseCallback
@@ -755,6 +764,27 @@ func (w *Window) handle(e mobilegles.Event) {
 			return
 		}
 		w.Close()
+
+	case mobilegles.EventAppPause:
+		if w.OnAppPause != nil {
+			w.OnAppPause()
+		}
+	case mobilegles.EventAppResume:
+		if w.OnAppResume != nil {
+			w.OnAppResume()
+		}
+	case mobilegles.EventOrientationChanged:
+		if w.OnOrientationChanged != nil {
+			w.OnOrientationChanged(e.Orientation)
+		}
+	case mobilegles.EventAppLowMemory:
+		if w.OnAppLowMemory != nil {
+			w.OnAppLowMemory()
+		}
+	case mobilegles.EventAppTerminating:
+		if w.OnAppTerminating != nil {
+			w.OnAppTerminating()
+		}
 
 	case mobilegles.EventResize:
 		// Record the ack — do NOT SetSize or SetScreenSize here:
