@@ -5,7 +5,7 @@ go 1.25.0
 require (
 	github.com/ebitengine/purego v0.11.1
 	github.com/godbus/dbus/v5 v5.1.0
-	github.com/sixnineone/meui v0.5.2
+	github.com/sixnineone/meui v0.5.4
 	github.com/sixnineone/mobilegles v0.1.2
 )
 

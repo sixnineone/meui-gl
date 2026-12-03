@@ -8,8 +8,8 @@ github.com/llgcode/draw2d v0.0.0-20260213073409-1c39bbefe083 h1:zCxBRUEE9kvdmLfH
 github.com/llgcode/draw2d v0.0.0-20260213073409-1c39bbefe083/go.mod h1:9uKxeU+VF044WOWtgMjxn1LRfMiQtWwB81X5jGTOo5s=
 github.com/llgcode/ps v0.0.0-20210114104736-f4b0c5d1e02e h1:ZAvbj5hI/G/EbAYAcj4yCXUNiFKefEhH0qfImDDD0/8=
 github.com/llgcode/ps v0.0.0-20210114104736-f4b0c5d1e02e/go.mod h1:1l8ky+Ew27CMX29uG+a2hNOKpeNYEQjjtiALiBlFQbY=
-github.com/sixnineone/meui v0.5.2 h1:PtyIzCdD47pQFJ9abxkwXTSMmwC45eDC1Zu1b6F/FEE=
-github.com/sixnineone/meui v0.5.2/go.mod h1:vz+n1tH0yeWxOhY9iU/6mxRpBZZE9cg8GSF53Z00UbE=
+github.com/sixnineone/meui v0.5.4 h1:gh91jJpra2zUyyBEVSeOwpkQOjbVQrxNHGAO8gERMTs=
+github.com/sixnineone/meui v0.5.4/go.mod h1:/bxaDN5NN6LPYlzUsieMvqwJIuskHUJIbIMDxE39+1I=
 github.com/sixnineone/mobilegles v0.1.2 h1:kBqwi1bXDovXGMWQqsSTFJM2ezwHiD1vR20y2awvhrg=
 github.com/sixnineone/mobilegles v0.1.2/go.mod h1:PWu/llyrsJk1UbvUY0PUnOEv8MiaAb9gFsJjYU+ujBo=
 golang.org/x/image v0.41.0 h1:8wS72eGJMJaBxK6okTzd4WaXumUlTVlb753MlsSvTCo=
