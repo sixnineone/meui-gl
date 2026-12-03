@@ -847,19 +847,8 @@ public class MeuiActivity extends SDLActivity {
             @Override public void run() {
                 try {
                     String name = "meui-" + System.currentTimeMillis() + ".jpg";
-                    android.content.ContentValues v = new android.content.ContentValues();
-                    v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name);
-                    v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
-                    if (Build.VERSION.SDK_INT >= 29) {
-                        v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
-                                android.os.Environment.DIRECTORY_PICTURES + "/MeUI");
-                    }
-                    android.net.Uri uri = a.getContentResolver().insert(
-                            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
-                    if (uri == null) {
-                        nativeImageCaptured("");
-                        return;
-                    }
+                    android.net.Uri uri = android.net.Uri.parse(
+                            "content://" + a.getPackageName() + MeuiFileProvider.SUFFIX + "/" + name);
                     sPendingCaptureUri = uri;
                     Intent capture = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
                     capture.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri);
