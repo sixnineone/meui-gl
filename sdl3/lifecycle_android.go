@@ -30,18 +30,18 @@ func androidLowMemory() {
 	dispatchLifecycleEvent(platform.LifecycleEvent{Kind: platform.LifecycleLowMemory}, appLifecycle.State())
 }
 
-//export Java_dev_flipmode_meui_platform_MeuiActivity_nativeLifecycleChanged
-func Java_dev_flipmode_meui_platform_MeuiActivity_nativeLifecycleChanged(env *C.JNIEnv, clazz C.jclass, state C.jint) {
+//export Java_dev_meui_platform_MeuiActivity_nativeLifecycleChanged
+func Java_dev_meui_platform_MeuiActivity_nativeLifecycleChanged(env *C.JNIEnv, clazz C.jclass, state C.jint) {
 	platform.InvokeTask(func() { androidLifecycle(platform.LifecycleState(state)) })
 }
 
-//export Java_dev_flipmode_meui_platform_MeuiActivity_nativeAppLowMemory
-func Java_dev_flipmode_meui_platform_MeuiActivity_nativeAppLowMemory(env *C.JNIEnv, clazz C.jclass) {
+//export Java_dev_meui_platform_MeuiActivity_nativeAppLowMemory
+func Java_dev_meui_platform_MeuiActivity_nativeAppLowMemory(env *C.JNIEnv, clazz C.jclass) {
 	platform.InvokeTask(androidLowMemory)
 }
 
-//export Java_dev_flipmode_meui_platform_MeuiActivity_nativeOrientationChanged
-func Java_dev_flipmode_meui_platform_MeuiActivity_nativeOrientationChanged(env *C.JNIEnv, clazz C.jclass, orientation C.jint) {
+//export Java_dev_meui_platform_MeuiActivity_nativeOrientationChanged
+func Java_dev_meui_platform_MeuiActivity_nativeOrientationChanged(env *C.JNIEnv, clazz C.jclass, orientation C.jint) {
 	o := platform.OrientationUnknown
 	if orientation == 1 {
 		o = platform.OrientationPortrait

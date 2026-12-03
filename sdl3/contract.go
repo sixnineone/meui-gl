@@ -7,11 +7,10 @@ import (
 	"github.com/sixnineone/meui/platform"
 )
 
-// Compile-time proof that the SDL3 backend satisfies the platform contract.
-var (
-	_ platform.Window = (*Window)(nil)
-	_ platform.App    = (*App)(nil)
-)
+// Compile-time proof that the SDL3 window backend satisfies its contract.
+// App is the complete platform backend on desktop; on Android the Android
+// module wraps *App and supplies the JNI-backed services.
+var _ platform.Window = (*Window)(nil)
 
 // --- platform.Window: desktop defaults for the mobile-capable surface ------
 
