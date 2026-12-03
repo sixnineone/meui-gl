@@ -5,6 +5,8 @@ import (
 
 	"github.com/sixnineone/meui/graphics"
 	"github.com/sixnineone/meui/platform"
+
+	"github.com/sixnineone/meui-gl/render"
 )
 
 // Compile-time proof that the SDL3 window backend satisfies its contract.
@@ -261,7 +263,7 @@ func (w *Window) Device() graphics.Device {
 	if w == nil || w.w == nil {
 		return nil
 	}
-	return graphics.WrapRendererCanvas(w.w.Canvas())
+	return render.Wrap(w.w.Canvas())
 }
 
 // Tray reports no tray support: the D-Bus tray still lives in the widget layer
