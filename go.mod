@@ -6,10 +6,10 @@ require (
 	github.com/ebitengine/purego v0.11.1
 	github.com/godbus/dbus/v5 v5.1.0
 	github.com/sixnineone/meui v0.5.6
-	github.com/sixnineone/mobilegles v0.2.0
+	github.com/sixnineone/mobilegles v0.2.1
 )
 
-require github.com/sixnineone/meui-sdl v0.1.0 // indirect
+require github.com/sixnineone/meui-sdl v0.1.2
 
 require (
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0 // indirect

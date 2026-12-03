@@ -22,6 +22,8 @@ import (
 	"github.com/sixnineone/meui/graphics"
 	"github.com/sixnineone/meui/platform"
 	"github.com/sixnineone/mobilegles"
+
+	sdl "github.com/sixnineone/meui-sdl"
 )
 
 var (
@@ -58,15 +60,15 @@ var (
 // (nil, false), which is the contract.
 func loadSDLPlatform() error {
 	sdlPlatOnce.Do(func() {
-		sdlPlatLib, sdlPlatErr = purego.Dlopen("libSDL3.so", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+		sdlPlatLib, sdlPlatErr = sdl.OpenLibrary("libSDL3.so")
 		if sdlPlatErr != nil {
-			sdlPlatLib, sdlPlatErr = purego.Dlopen("libSDL3.so.0", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+			sdlPlatLib, sdlPlatErr = sdl.OpenLibrary("libSDL3.so.0")
 		}
 		if sdlPlatErr != nil {
 			return
 		}
 		reg := func(fn any, name string) {
-			if sym, err := purego.Dlsym(sdlPlatLib, name); err == nil && sym != 0 {
+			if sym := sdl.Lookup(sdlPlatLib, name); sym != 0 {
 				purego.RegisterFunc(fn, sym)
 			}
 		}
