@@ -10,11 +10,11 @@ github.com/llgcode/ps v0.0.0-20210114104736-f4b0c5d1e02e h1:ZAvbj5hI/G/EbAYAcj4y
 github.com/llgcode/ps v0.0.0-20210114104736-f4b0c5d1e02e/go.mod h1:1l8ky+Ew27CMX29uG+a2hNOKpeNYEQjjtiALiBlFQbY=
 github.com/sixnineone/meui v0.5.6 h1:CARYnBU+Clc3TLOfcs7VYDDGRnJyJYFxSrwvRReZ9Js=
 github.com/sixnineone/meui v0.5.6/go.mod h1:00oKED0PHhWoTp722r3k71ULWk2L5u1RKP0l6DLCxZ4=
-github.com/sixnineone/meui-render v0.2.0 h1:XtDS1RvJvJFgAnM1ovLdjNTaKkAF9yMN8ocADqPmUoo=
-github.com/sixnineone/meui-render v0.2.0/go.mod h1:aWA2Cga/ToiOtSffJ/n6+ywh408KtkADYkSGQ/nKvNU=
-github.com/sixnineone/meui-render-gl v0.1.0 h1:dJJJSenUCvyZ+Vap6NuZ6ZvQijaX5+B4RzGvfDGfkwk=
-github.com/sixnineone/meui-render-gl v0.1.0/go.mod h1:XKLcxWLyXB6c7LHmw5xZbiKL1/iJnr2DggbirKHpnb4=
-github.com/sixnineone/meui-sdl v0.1.2 h1:YHAA4ytXNRD5vYWp2FEiVvN7p2KjpLdVVbT12/wNanA=
-github.com/sixnineone/meui-sdl v0.1.2/go.mod h1:ZOLw1iWMK+aJINch2nIGwNOEhwHMVZNuqH5SZzRrvsg=
+github.com/sixnineone/meui-render v0.2.1 h1:8OVsjRCdDPZmKRFJv8vft23dI0roExkxphOfHziHMPQ=
+github.com/sixnineone/meui-render v0.2.1/go.mod h1:FVgECStfqg65Wx2+qcXGnG3pXPs2gu20ew13GbgpdWg=
+github.com/sixnineone/meui-render-gl v0.2.1 h1:EecZmNL4P2n/dMxLs0QU9hFXfdIsmGx35X6HqQRiiuY=
+github.com/sixnineone/meui-render-gl v0.2.1/go.mod h1:B7ubLgdA/FbasLRU9D8IVKUZHo0GDmf2CSyOuioUglA=
+github.com/sixnineone/meui-sdl v0.1.3 h1:u+4o0WXaW6f14NjL/R/SHb/BH4v5snIPwGBJfchrZRs=
+github.com/sixnineone/meui-sdl v0.1.3/go.mod h1:ZOLw1iWMK+aJINch2nIGwNOEhwHMVZNuqH5SZzRrvsg=
 golang.org/x/image v0.41.0 h1:8wS72eGJMJaBxK6okTzd4WaXumUlTVlb753MlsSvTCo=
 golang.org/x/image v0.41.0/go.mod h1:uIc348UZMSvS5Z65CVZ7iDPaNobNFEPeJ4kbqTOszmA=
