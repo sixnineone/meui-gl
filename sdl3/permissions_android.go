@@ -96,14 +96,20 @@ var permissionAndroidNames = map[platform.Permission]string{
 	platform.PermissionStorageRead:        "android.permission.READ_EXTERNAL_STORAGE",
 }
 
-var androidSDKOnce sync.Once
+var androidSDKMu sync.Mutex
 var androidSDK int
 
 func androidSDKLevel() int {
-	androidSDKOnce.Do(func() {
-		androidSDK = int(C.meui_android_sdk_int())
-	})
-	return androidSDK
+	androidSDKMu.Lock()
+	defer androidSDKMu.Unlock()
+	if androidSDK > 0 {
+		return androidSDK
+	}
+	n := int(C.meui_android_sdk_int())
+	if n > 0 {
+		androidSDK = n
+	}
+	return n
 }
 
 // permissionAndroidName resolves the neutral permission for this API level.
