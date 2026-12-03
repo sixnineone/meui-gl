@@ -1086,7 +1086,7 @@ func (w *Window) bindInput() {
 		if b >= 0 && b < 32 {
 			w.pressedButtons |= 1 << uint(b)
 		}
-		return deliver(&platform.Event{Type: platform.EventMouseDown, Pos: graphics.Point{X: p.X, Y: p.Y}, Button: b, ClickCount: clickCount, Mods: mod})
+		return deliver(&platform.Event{Type: platform.EventMouseDown, Pos: graphics.Point{X: p.X, Y: p.Y}, Button: b, ClickCount: clickCount, Mods: platform.Modifiers(mod)})
 	}
 	w.w.OnMouseUp = func(p mobilegles.Point, button, clickCount int, mod mobilegles.KeyMod) bool {
 		if w.barDrag {
@@ -1114,7 +1114,7 @@ func (w *Window) bindInput() {
 		if b >= 0 && b < 32 {
 			w.pressedButtons &^= 1 << uint(b)
 		}
-		return deliver(&platform.Event{Type: platform.EventMouseUp, Pos: graphics.Point{X: p.X, Y: p.Y}, Button: b, ClickCount: clickCount, Mods: mod})
+		return deliver(&platform.Event{Type: platform.EventMouseUp, Pos: graphics.Point{X: p.X, Y: p.Y}, Button: b, ClickCount: clickCount, Mods: platform.Modifiers(mod)})
 	}
 	w.w.OnMouseMove = func(p mobilegles.Point, mod mobilegles.KeyMod) bool {
 		w.lastMouseX, w.lastMouseY = p.X, p.Y
@@ -1219,7 +1219,7 @@ func (w *Window) bindInput() {
 				}
 			}
 		}
-		ev := &platform.Event{Type: et, Pos: graphics.Point{X: p.X, Y: p.Y}, Button: button, Mods: mod}
+		ev := &platform.Event{Type: et, Pos: graphics.Point{X: p.X, Y: p.Y}, Button: button, Mods: platform.Modifiers(mod)}
 		consumed := deliver(ev)
 		// Hover cursor: only meaningful when no button is held.
 		//
@@ -1251,7 +1251,7 @@ func (w *Window) bindInput() {
 				return mw.OnMouseWheel(p.X, p.Y, delta.X, delta.Y)
 			}
 		}
-		return deliver(&platform.Event{Type: platform.EventMouseWheel, Pos: graphics.Point{X: p.X, Y: p.Y}, DeltaX: delta.X, DeltaY: delta.Y, Mods: mod})
+		return deliver(&platform.Event{Type: platform.EventMouseWheel, Pos: graphics.Point{X: p.X, Y: p.Y}, DeltaX: delta.X, DeltaY: delta.Y, Mods: platform.Modifiers(mod)})
 	}
 	w.w.OnKeyDown = func(key mobilegles.Keycode, mod mobilegles.KeyMod, repeat bool) bool {
 		return w.dispatchKeyDown(key, mod, repeat, deliver)
@@ -1262,7 +1262,7 @@ func (w *Window) bindInput() {
 		return deliver(&platform.Event{Type: platform.EventBack})
 	}
 	w.w.OnKeyUp = func(key mobilegles.Keycode, mod mobilegles.KeyMod, repeat bool) bool {
-		return deliver(&platform.Event{Type: platform.EventKeyUp, Key: key, Mods: mod, Repeat: repeat})
+		return deliver(&platform.Event{Type: platform.EventKeyUp, Key: platform.KeyCode(key), Mods: platform.Modifiers(mod), Repeat: repeat})
 	}
 	w.w.OnRuneTyped = func(ch rune) bool {
 		return deliver(&platform.Event{Type: platform.EventRuneTyped, Rune: ch})
@@ -1315,7 +1315,7 @@ func (w *Window) bindInput() {
 // — was unreachable in every desktop app, and Escape destroyed the window with its dialog still open.
 func (w *Window) dispatchKeyDown(key mobilegles.Keycode, mod mobilegles.KeyMod, repeat bool, deliver func(*platform.Event) bool) bool {
 	actions := keymap.Default().MatchAll(key, mod)
-	ev := &platform.Event{Type: platform.EventKeyDown, Key: key, Mods: mod, Repeat: repeat}
+	ev := &platform.Event{Type: platform.EventKeyDown, Key: platform.KeyCode(key), Mods: platform.Modifiers(mod), Repeat: repeat}
 	if len(actions) > 0 {
 		ev.Actions = actions
 	}
@@ -1423,7 +1423,7 @@ func unisonToSDLButton(b int) int {
 func toNativeEvent(ev *platform.Event) mobilegles.Event {
 	var e mobilegles.Event
 	e.X, e.Y = ev.Pos.X, ev.Pos.Y
-	e.Mod = ev.Mods
+	e.Mod = mobilegles.KeyMod(ev.Mods)
 	switch ev.Type {
 	case platform.EventMouseDown:
 		e.Type = mobilegles.EventMouseDown
@@ -1438,10 +1438,10 @@ func toNativeEvent(ev *platform.Event) mobilegles.Event {
 		e.WheelX, e.WheelY = ev.DeltaX, ev.DeltaY
 	case platform.EventKeyDown:
 		e.Type = mobilegles.EventKeyDown
-		e.Key = ev.Key
+		e.Key = mobilegles.Keycode(ev.Key)
 	case platform.EventKeyUp:
 		e.Type = mobilegles.EventKeyUp
-		e.Key = ev.Key
+		e.Key = mobilegles.Keycode(ev.Key)
 	case platform.EventRuneTyped:
 		e.Type = mobilegles.EventTextInput
 		e.Rune = ev.Rune
