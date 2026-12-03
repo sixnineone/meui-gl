@@ -12,6 +12,7 @@ import android.hardware.biometrics.BiometricManager;
 import android.hardware.biometrics.BiometricPrompt;
 import android.hardware.fingerprint.FingerprintManager;
 import android.location.Location;
+import android.location.LocationListener;
 import android.location.LocationManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
@@ -519,11 +520,173 @@ public class MeuiActivity extends SDLActivity {
         }
     }
 
+    // --- accessibility ----------------------------------------------------
+
+    public static boolean accessibilityEnabled() {
+        Activity a = mSingleton;
+        if (a == null) return false;
+        android.view.accessibility.AccessibilityManager am =
+                (android.view.accessibility.AccessibilityManager)
+                        a.getSystemService(Context.ACCESSIBILITY_SERVICE);
+        return am != null && am.isEnabled();
+    }
+
+    public static boolean announce(String message) {
+        Activity a = mSingleton;
+        if (a == null || message == null || message.isEmpty()) return false;
+        android.view.View v = a.getWindow().getDecorView();
+        v.announceForAccessibility(message);
+        return true;
+    }
+
+    // --- audio ------------------------------------------------------------
+
+    private static android.media.AudioTrack sAudioTrack;
+    private static android.media.AudioRecord sAudioRecord;
+    private static volatile boolean sRecording;
+    private static native void nativeAudioData(byte[] data);
+
+    private static int audioChannelMask(int channels) {
+        return channels == 2
+                ? android.media.AudioFormat.CHANNEL_OUT_STEREO
+                : android.media.AudioFormat.CHANNEL_OUT_MONO;
+    }
+
+    private static int audioRecordChannelMask(int channels) {
+        return channels == 2
+                ? android.media.AudioFormat.CHANNEL_IN_STEREO
+                : android.media.AudioFormat.CHANNEL_IN_MONO;
+    }
+
+    public static boolean audioPlay(byte[] data, int rate, int channels) {
+        if (data == null || data.length == 0 || rate <= 0) return false;
+        audioStopPlayback();
+        try {
+            android.media.AudioFormat format = new android.media.AudioFormat.Builder()
+                    .setSampleRate(rate)
+                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(audioChannelMask(channels))
+                    .build();
+            android.media.AudioTrack track = new android.media.AudioTrack.Builder()
+                    .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build())
+                    .setAudioFormat(format)
+                    .setTransferMode(android.media.AudioTrack.MODE_STREAM)
+                    .build();
+            sAudioTrack = track;
+            track.play();
+            final byte[] pcm = data;
+            final android.media.AudioTrack playing = track;
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    try {
+                        int off = 0;
+                        while (off < pcm.length && sAudioTrack == playing) {
+                            int n = playing.write(pcm, off, pcm.length - off);
+                            if (n <= 0) break;
+                            off += n;
+                        }
+                    } finally {
+                        if (sAudioTrack == playing) {
+                            sAudioTrack = null;
+                            try { playing.stop(); } catch (Exception ignored) {}
+                            playing.release();
+                        }
+                    }
+                }
+            }, "meui-audio-play").start();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static boolean audioStopPlayback() {
+        android.media.AudioTrack t = sAudioTrack;
+        sAudioTrack = null;
+        if (t != null) {
+            try { t.stop(); } catch (Exception ignored) {}
+            t.release();
+        }
+        return true;
+    }
+
+    public static boolean audioRecordStart(int rate, int channels) {
+        audioRecordStop();
+        if (rate <= 0) return false;
+        try {
+            int min = android.media.AudioRecord.getMinBufferSize(rate,
+                    audioRecordChannelMask(channels),
+                    android.media.AudioFormat.ENCODING_PCM_16BIT);
+            if (min <= 0) min = 4096;
+            int size = Math.max(min * 2, 4096);
+            android.media.AudioFormat format = new android.media.AudioFormat.Builder()
+                    .setSampleRate(rate)
+                    .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(audioRecordChannelMask(channels))
+                    .build();
+            android.media.AudioRecord rec = new android.media.AudioRecord.Builder()
+                    .setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(size)
+                    .build();
+            if (rec.getState() != android.media.AudioRecord.STATE_INITIALIZED) {
+                rec.release();
+                return false;
+            }
+            sAudioRecord = rec;
+            sRecording = true;
+            rec.startRecording();
+            new Thread(new Runnable() {
+                @Override public void run() {
+                    byte[] buf = new byte[4096];
+                    try {
+                        while (sRecording && sAudioRecord == rec) {
+                            int n = rec.read(buf, 0, buf.length);
+                            if (n > 0) {
+                                byte[] out = new byte[n];
+                                System.arraycopy(buf, 0, out, 0, n);
+                                nativeAudioData(out);
+                            }
+                        }
+                    } finally {
+                        if (sAudioRecord == rec) {
+                            sAudioRecord = null;
+                            sRecording = false;
+                            try { rec.stop(); } catch (Exception ignored) {}
+                            rec.release();
+                        }
+                    }
+                }
+            }, "meui-audio-record").start();
+            return true;
+        } catch (Exception e) {
+            audioRecordStop();
+            return false;
+        }
+    }
+
+    public static boolean audioRecordStop() {
+        sRecording = false;
+        android.media.AudioRecord rec = sAudioRecord;
+        sAudioRecord = null;
+        if (rec != null) {
+            try { rec.stop(); } catch (Exception ignored) {}
+            rec.release();
+        }
+        return true;
+    }
+
     // --- media picker -----------------------------------------------------
 
     private static final int PICK_IMAGE_REQUEST = 4712;
+    private static final int CAPTURE_IMAGE_REQUEST = 4713;
+    private static android.net.Uri sPendingCaptureUri;
 
     private static native void nativeImagePicked(String uri);
+    private static native void nativeImageCaptured(String uri);
 
     /**
      * Open the system photo picker. API 33+ uses the real photo picker; older
@@ -555,9 +718,58 @@ public class MeuiActivity extends SDLActivity {
         return true;
     }
 
+    /** Capture a photo into the user's Pictures collection. */
+    public static boolean captureImage() {
+        final Activity a = mSingleton;
+        if (a == null) return false;
+        a.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    String name = "meui-" + System.currentTimeMillis() + ".jpg";
+                    android.content.ContentValues v = new android.content.ContentValues();
+                    v.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name);
+                    v.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        v.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                                android.os.Environment.DIRECTORY_PICTURES + "/MeUI");
+                    }
+                    android.net.Uri uri = a.getContentResolver().insert(
+                            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+                    if (uri == null) {
+                        nativeImageCaptured("");
+                        return;
+                    }
+                    sPendingCaptureUri = uri;
+                    Intent capture = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                    capture.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri);
+                    capture.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                            | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    a.startActivityForResult(capture, CAPTURE_IMAGE_REQUEST);
+                } catch (Exception e) {
+                    sPendingCaptureUri = null;
+                    nativeImageCaptured("");
+                }
+            }
+        });
+        return true;
+    }
+
     @Override
     public void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == CAPTURE_IMAGE_REQUEST) {
+            android.net.Uri uri = sPendingCaptureUri;
+            sPendingCaptureUri = null;
+            if (resultCode != Activity.RESULT_OK || uri == null) {
+                if (uri != null) {
+                    try { mSingleton.getContentResolver().delete(uri, null, null); } catch (Exception ignored) {}
+                }
+                nativeImageCaptured("");
+                return;
+            }
+            nativeImageCaptured(uri.toString());
+            return;
+        }
         if (requestCode != PICK_IMAGE_REQUEST) return;
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) {
             nativeImagePicked("");
@@ -596,7 +808,7 @@ public class MeuiActivity extends SDLActivity {
      * permission prompt belongs to the app's flow, not to a side effect.
      */
     public static boolean notify(String title, String body, int id) {
-        return notifyEx(title, body, id, "meui.default", 1, "");
+        return notifyEx(title, body, id, "meui.default", 1, "", "", "");
     }
 
     /**
@@ -605,7 +817,8 @@ public class MeuiActivity extends SDLActivity {
      * change a channel's importance afterwards.
      */
     public static boolean notifyEx(String title, String body, int id,
-                                   String channel, int importance, String data) {
+                                   String channel, int importance, String data,
+                                   String actionTitles, String actionData) {
         Activity a = mSingleton;
         if (a == null) return false;
         NotificationManager nm =
@@ -636,6 +849,23 @@ public class MeuiActivity extends SDLActivity {
                             | android.app.PendingIntent.FLAG_IMMUTABLE);
             b.setContentIntent(pi);
         }
+        if (actionTitles != null && !actionTitles.isEmpty()) {
+            String[] titles = actionTitles.split("\\n", -1);
+            String[] uris = actionData == null ? new String[0] : actionData.split("\\n", -1);
+            int count = Math.min(3, Math.min(titles.length, uris.length));
+            for (int i = 0; i < count; i++) {
+                if (titles[i].isEmpty()) continue;
+                Intent action = new Intent(a, a.getClass());
+                if (!uris[i].isEmpty()) action.setData(android.net.Uri.parse(uris[i]));
+                action.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                android.app.PendingIntent api = android.app.PendingIntent.getActivity(
+                        a, id * 10 + i + 1, action,
+                        android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                                | android.app.PendingIntent.FLAG_IMMUTABLE);
+                b.addAction(new Notification.Action.Builder(
+                        android.R.drawable.ic_menu_send, titles[i], api).build());
+            }
+        }
         try {
             nm.notify(id, b.build());
         } catch (SecurityException e) {
@@ -656,6 +886,88 @@ public class MeuiActivity extends SDLActivity {
     }
 
     // --- location ---------------------------------------------------------
+
+    private static LocationListener sLocationListener;
+
+    static native void nativeLocation(double lat, double lon, double accuracy, long time);
+
+    private static boolean sBackgroundLocation;
+
+    public static boolean startBackgroundLocation(long interval, float distance) {
+        Activity a = mSingleton;
+        if (a == null) return false;
+        if (Build.VERSION.SDK_INT >= 26) {
+            Intent intent = new Intent(a, MeuiLocationService.class);
+            intent.putExtra(MeuiLocationService.EXTRA_INTERVAL, interval);
+            intent.putExtra(MeuiLocationService.EXTRA_DISTANCE, distance);
+            try {
+                a.startForegroundService(intent);
+                sBackgroundLocation = true;
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    public static boolean stopBackgroundLocation() {
+        Activity a = mSingleton;
+        if (a != null && sBackgroundLocation) {
+            a.stopService(new Intent(a, MeuiLocationService.class));
+        }
+        sBackgroundLocation = false;
+        return true;
+    }
+
+    /** Remove any active location listener. */
+    public static boolean stopLocation() {
+        Activity a = mSingleton;
+        if (a != null && sLocationListener != null) {
+            LocationManager lm =
+                    (LocationManager) a.getSystemService(Context.LOCATION_SERVICE);
+            if (lm != null) lm.removeUpdates(sLocationListener);
+        }
+        sLocationListener = null;
+        stopBackgroundLocation();
+        return true;
+    }
+
+    /**
+     * Start fresh fixes from every enabled provider. This is foreground-only:
+     * background delivery requires a foreground service, which the host owns.
+     */
+    public static boolean startLocation(long minTimeMs, float minDistance) {
+        Activity a = mSingleton;
+        if (a == null) return false;
+        stopLocation();
+        LocationManager lm = (LocationManager) a.getSystemService(Context.LOCATION_SERVICE);
+        if (lm == null) return false;
+        try {
+            LocationListener listener = new LocationListener() {
+                @Override public void onLocationChanged(Location l) {
+                    nativeLocation(l.getLatitude(), l.getLongitude(),
+                            l.getAccuracy(), l.getTime());
+                }
+                @Override public void onStatusChanged(String provider, int status, android.os.Bundle extras) {}
+                @Override public void onProviderEnabled(String provider) {}
+                @Override public void onProviderDisabled(String provider) {}
+            };
+            boolean started = false;
+            for (String provider : lm.getProviders(true)) {
+                try {
+                    lm.requestLocationUpdates(provider, Math.max(0, minTimeMs),
+                            Math.max(0, minDistance), listener, android.os.Looper.getMainLooper());
+                    started = true;
+                } catch (SecurityException ignored) {
+                }
+            }
+            if (started) sLocationListener = listener;
+            return started;
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     /** True when location services are on for the DEVICE (not per-app). */
     public static boolean locationEnabled() {
@@ -924,6 +1236,10 @@ public class MeuiActivity extends SDLActivity {
     }
 
     public static boolean startSensor(final int kind) {
+        return startSensor(kind, 1);
+    }
+
+    public static boolean startSensor(final int kind, int rate) {
         final Activity a = mSingleton;
         if (a == null) return false;
         synchronized (MeuiActivity.class) {
@@ -939,8 +1255,16 @@ public class MeuiActivity extends SDLActivity {
                 }
                 @Override public void onAccuracyChanged(Sensor sensor, int accuracy) {}
             };
+            int delay;
+            switch (rate) {
+                case 0: delay = SensorManager.SENSOR_DELAY_NORMAL; break;
+                case 2: delay = SensorManager.SENSOR_DELAY_GAME; break;
+                case 3: delay = SensorManager.SENSOR_DELAY_UI; break;
+                case 4: delay = SensorManager.SENSOR_DELAY_FASTEST; break;
+                default: delay = SensorManager.SENSOR_DELAY_GAME; break;
+            }
             SensorManager sm = (SensorManager) a.getSystemService(Context.SENSOR_SERVICE);
-            if (sm == null || !sm.registerListener(l, s, SensorManager.SENSOR_DELAY_GAME)) {
+            if (sm == null || !sm.registerListener(l, s, delay)) {
                 return false;
             }
             sSensorListeners.put(kind, l);

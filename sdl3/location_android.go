@@ -31,6 +31,36 @@ static int meui_last_location(double* out) {
 	return 1;
 }
 
+static int meui_start_location(long min_time_ms, float min_distance) {
+	JNIEnv* env = meui_jni_env();
+	if (env == NULL) return MEUI_JNI_FAILED;
+	jclass cls = meui_activity_class(env);
+	if (cls == NULL) return MEUI_JNI_NO_ACTIVITY;
+	jmethodID mid = (*env)->GetStaticMethodID(env, cls, "startLocation", "(JF)Z");
+	if (mid == NULL) { meui_clear_exception(env); return MEUI_JNI_FAILED; }
+	jboolean ok = (*env)->CallStaticBooleanMethod(env, cls, mid,
+		(jlong)min_time_ms, (jfloat)min_distance);
+	if (meui_clear_exception(env)) return MEUI_JNI_FAILED;
+	return ok ? 1 : 0;
+}
+
+static int meui_start_background_location(long interval_ms, float distance) {
+	JNIEnv* env = meui_jni_env();
+	if (env == NULL) return MEUI_JNI_FAILED;
+	jclass cls = meui_activity_class(env);
+	if (cls == NULL) return MEUI_JNI_NO_ACTIVITY;
+	jmethodID mid = (*env)->GetStaticMethodID(env, cls, "startBackgroundLocation", "(JF)Z");
+	if (mid == NULL) { meui_clear_exception(env); return MEUI_JNI_FAILED; }
+	jboolean ok = (*env)->CallStaticBooleanMethod(env, cls, mid,
+		(jlong)interval_ms, (jfloat)distance);
+	if (meui_clear_exception(env)) return MEUI_JNI_FAILED;
+	return ok ? 1 : 0;
+}
+
+static int meui_stop_location(void) {
+	return meui_call_bool("stopLocation");
+}
+
 static int meui_biometric_authenticate(const char* reason) {
 	JNIEnv* env = meui_jni_env();
 	if (env == NULL) return MEUI_JNI_FAILED;
@@ -50,7 +80,9 @@ static int meui_biometric_authenticate(const char* reason) {
 import "C"
 
 import (
+	"fmt"
 	"log"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -61,8 +93,81 @@ import (
 
 type androidLocation struct{}
 
+var (
+	locationMu   sync.Mutex
+	locationFn   func(platform.Position)
+	locationOn   bool
+	locationLast platform.Position
+	locationHave bool
+)
+
 func (androidLocation) Enabled() bool {
 	return jniBool(callBool("locationEnabled"))
+}
+
+func (androidLocation) Start(opts platform.LocationOptions, fn func(platform.Position)) (func(), error) {
+	if fn == nil {
+		return nil, fmt.Errorf("location: nil callback")
+	}
+	interval := opts.Interval
+	if interval <= 0 {
+		interval = time.Second
+	}
+	locationMu.Lock()
+	if locationOn {
+		locationMu.Unlock()
+		return nil, fmt.Errorf("location: updates are already started")
+	}
+	locationFn = fn
+	locationOn = true
+	locationMu.Unlock()
+	var ok bool
+	if opts.Background {
+		ok = jniBool(int(C.meui_start_background_location(C.long(interval.Milliseconds()), C.float(opts.MinDistance))))
+	} else {
+		ok = jniBool(int(C.meui_start_location(C.long(interval.Milliseconds()), C.float(opts.MinDistance))))
+	}
+	if !ok {
+		locationMu.Lock()
+		locationOn = false
+		locationFn = nil
+		locationMu.Unlock()
+		return nil, fmt.Errorf("location: Android could not start updates (permission or foreground-service declaration?)")
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			C.meui_stop_location()
+			locationMu.Lock()
+			locationOn = false
+			locationFn = nil
+			locationMu.Unlock()
+		})
+	}, nil
+}
+
+//export Java_dev_flipmode_meui_platform_MeuiActivity_nativeLocation
+func Java_dev_flipmode_meui_platform_MeuiActivity_nativeLocation(env *C.JNIEnv, clazz C.jclass, lat C.jdouble, lon C.jdouble, accuracy C.jdouble, when C.jlong) {
+	pos := platform.Position{
+		Latitude:       float64(lat),
+		Longitude:      float64(lon),
+		AccuracyMeters: float64(accuracy),
+		At:             time.UnixMilli(int64(when)),
+	}
+	platform.InvokeTask(func() {
+		locationMu.Lock()
+		if locationHave && locationLast.At.Equal(pos.At) &&
+			locationLast.Latitude == pos.Latitude && locationLast.Longitude == pos.Longitude {
+			locationMu.Unlock()
+			return
+		}
+		locationLast, locationHave = pos, true
+		fn := locationFn
+		locationMu.Unlock()
+		if fn != nil {
+			fn(pos)
+		}
+	})
 }
 
 func (androidLocation) Last() (platform.Position, bool) {

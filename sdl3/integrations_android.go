@@ -57,27 +57,32 @@ static int meui_share_uri(const char* uri, const char* text) {
 }
 
 static int meui_notify_ex(const char* title, const char* body, int id,
-		const char* channel, int importance, const char* data) {
+		const char* channel, int importance, const char* data,
+		const char* action_titles, const char* action_data) {
 	JNIEnv* env = meui_jni_env();
 	if (env == NULL) return MEUI_JNI_FAILED;
 	jclass cls = meui_activity_class(env);
 	if (cls == NULL) return MEUI_JNI_NO_ACTIVITY;
 	jmethodID mid = (*env)->GetStaticMethodID(env, cls, "notifyEx",
-		"(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;ILjava/lang/String;)Z");
+		"(Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z");
 	if (mid == NULL) { (*env)->ExceptionClear(env); return MEUI_JNI_FAILED; }
 	jstring t = (*env)->NewStringUTF(env, title);
 	jstring b = (*env)->NewStringUTF(env, body);
 	jstring c = (*env)->NewStringUTF(env, channel);
 	jstring d = (*env)->NewStringUTF(env, data);
-	if (t == NULL || b == NULL || c == NULL || d == NULL) {
+	jstring at = (*env)->NewStringUTF(env, action_titles);
+	jstring ad = (*env)->NewStringUTF(env, action_data);
+	if (t == NULL || b == NULL || c == NULL || d == NULL || at == NULL || ad == NULL) {
 		(*env)->ExceptionClear(env);
 		return MEUI_JNI_FAILED;
 	}
-	jboolean r = (*env)->CallStaticBooleanMethod(env, cls, mid, t, b, (jint)id, c, (jint)importance, d);
+	jboolean r = (*env)->CallStaticBooleanMethod(env, cls, mid, t, b, (jint)id, c, (jint)importance, d, at, ad);
 	(*env)->DeleteLocalRef(env, t);
 	(*env)->DeleteLocalRef(env, b);
 	(*env)->DeleteLocalRef(env, c);
 	(*env)->DeleteLocalRef(env, d);
+	(*env)->DeleteLocalRef(env, at);
+	(*env)->DeleteLocalRef(env, ad);
 	if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); return MEUI_JNI_FAILED; }
 	return r ? 1 : 0;
 }
@@ -99,6 +104,7 @@ import "C"
 import (
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -279,15 +285,25 @@ func (androidNotifications) Post(n platform.Notification) error {
 	case platform.NotificationHigh:
 		imp = 2
 	}
+	titles := make([]string, 0, len(n.Actions))
+	datas := make([]string, 0, len(n.Actions))
+	for _, a := range n.Actions {
+		titles = append(titles, strings.ReplaceAll(a.Title, "\n", " "))
+		datas = append(datas, strings.ReplaceAll(a.Data, "\n", " "))
+	}
 	ct := C.CString(n.Title)
 	cb := C.CString(n.Body)
 	cc := C.CString(channel)
 	cd := C.CString(n.Data)
+	cat := C.CString(strings.Join(titles, "\n"))
+	cad := C.CString(strings.Join(datas, "\n"))
 	defer C.free(unsafe.Pointer(ct))
 	defer C.free(unsafe.Pointer(cb))
 	defer C.free(unsafe.Pointer(cc))
 	defer C.free(unsafe.Pointer(cd))
-	switch int(C.meui_notify_ex(ct, cb, C.int(n.ID), cc, C.int(imp), cd)) {
+	defer C.free(unsafe.Pointer(cat))
+	defer C.free(unsafe.Pointer(cad))
+	switch int(C.meui_notify_ex(ct, cb, C.int(n.ID), cc, C.int(imp), cd, cat, cad)) {
 	case 1:
 		return nil
 	case int(C.MEUI_JNI_NO_ACTIVITY):

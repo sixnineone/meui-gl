@@ -17,14 +17,14 @@ static int meui_android_sensor_available(int kind) {
 	return r ? 1 : 0;
 }
 
-static int meui_android_sensor_start(int kind) {
+static int meui_android_sensor_start(int kind, int rate) {
 	JNIEnv* env = meui_jni_env();
 	if (env == NULL) return MEUI_JNI_FAILED;
 	jclass cls = meui_activity_class(env);
 	if (cls == NULL) return MEUI_JNI_NO_ACTIVITY;
-	jmethodID mid = (*env)->GetStaticMethodID(env, cls, "startSensor", "(I)Z");
+	jmethodID mid = (*env)->GetStaticMethodID(env, cls, "startSensor", "(II)Z");
 	if (mid == NULL) { meui_clear_exception(env); return MEUI_JNI_FAILED; }
-	jboolean r = (*env)->CallStaticBooleanMethod(env, cls, mid, (jint)kind);
+	jboolean r = (*env)->CallStaticBooleanMethod(env, cls, mid, (jint)kind, (jint)rate);
 	if (meui_clear_exception(env)) return MEUI_JNI_FAILED;
 	return r ? 1 : 0;
 }
@@ -84,6 +84,10 @@ func (s *androidSensors) Has(k platform.SensorKind) bool {
 }
 
 func (s *androidSensors) Start(k platform.SensorKind, fn func(platform.SensorSample)) (func(), error) {
+	return s.StartWithRate(k, platform.SensorRateNormal, fn)
+}
+
+func (s *androidSensors) StartWithRate(k platform.SensorKind, rate platform.SensorRate, fn func(platform.SensorSample)) (func(), error) {
 	code, ok := sensorAndroidCode(k)
 	if !ok {
 		return nil, fmt.Errorf("sensors: unsupported kind %v", k)
@@ -98,7 +102,7 @@ func (s *androidSensors) Start(k platform.SensorKind, fn func(platform.SensorSam
 	}
 	s.subs[k] = fn
 	s.mu.Unlock()
-	if !jniBool(int(C.meui_android_sensor_start(C.int(code)))) {
+	if !jniBool(int(C.meui_android_sensor_start(C.int(code), C.int(rate)))) {
 		s.mu.Lock()
 		delete(s.subs, k)
 		s.mu.Unlock()
