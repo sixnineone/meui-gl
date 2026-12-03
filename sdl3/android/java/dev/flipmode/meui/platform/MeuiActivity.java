@@ -522,6 +522,127 @@ public class MeuiActivity extends SDLActivity {
 
     // --- accessibility ----------------------------------------------------
 
+    private static final class A11yNode {
+        String id, label, role;
+        int x, y, w, h;
+        boolean clickable;
+    }
+
+    private static final java.util.List<A11yNode> sA11yNodes =
+            new java.util.ArrayList<>();
+    private static android.view.View sA11yHost;
+    private static android.view.accessibility.AccessibilityNodeProvider sA11yProvider;
+
+    private static native void nativeAccessibilityAction(String id);
+
+    private static void installAccessibilityProvider(final Activity a) {
+        if (sA11yProvider != null) return;
+        sA11yProvider = new android.view.accessibility.AccessibilityNodeProvider() {
+            @Override
+            public android.view.accessibility.AccessibilityNodeInfo createAccessibilityNodeInfo(int virtualViewId) {
+                if (virtualViewId == HOST_VIEW_ID) {
+                    android.view.accessibility.AccessibilityNodeInfo host =
+                            android.view.accessibility.AccessibilityNodeInfo.obtain(sA11yHost);
+                    host.setClassName("android.view.ViewGroup");
+                    host.setPackageName(a.getPackageName());
+                    synchronized (sA11yNodes) {
+                        for (int i = 0; i < sA11yNodes.size(); i++) {
+                            host.addChild(sA11yHost, i);
+                        }
+                    }
+                    return host;
+                }
+                synchronized (sA11yNodes) {
+                    if (virtualViewId < 0 || virtualViewId >= sA11yNodes.size()) return null;
+                    A11yNode n = sA11yNodes.get(virtualViewId);
+                    android.view.accessibility.AccessibilityNodeInfo info =
+                            android.view.accessibility.AccessibilityNodeInfo.obtain(sA11yHost, virtualViewId);
+                    info.setSource(sA11yHost, virtualViewId);
+                    info.setPackageName(a.getPackageName());
+                    info.setClassName("button".equals(n.role)
+                            ? "android.widget.Button" : "android.view.View");
+                    info.setText(n.label);
+                    info.setContentDescription(n.label);
+                    info.setEnabled(true);
+                    info.setFocusable(true);
+                    info.setVisibleToUser(true);
+                    int[] loc = new int[2];
+                    sA11yHost.getLocationOnScreen(loc);
+                    float density = a.getResources().getDisplayMetrics().density;
+                    android.graphics.Rect r = new android.graphics.Rect(
+                            loc[0] + Math.round(n.x * density),
+                            loc[1] + Math.round(n.y * density),
+                            loc[0] + Math.round((n.x + n.w) * density),
+                            loc[1] + Math.round((n.y + n.h) * density));
+                    info.setBoundsInScreen(r);
+                    if (n.clickable) {
+                        info.setClickable(true);
+                        info.addAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK);
+                    }
+                    return info;
+                }
+            }
+
+            @Override
+            public boolean performAction(int virtualViewId, int action, android.os.Bundle arguments) {
+                if (action != android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) return false;
+                synchronized (sA11yNodes) {
+                    if (virtualViewId < 0 || virtualViewId >= sA11yNodes.size()) return false;
+                    A11yNode n = sA11yNodes.get(virtualViewId);
+                    if (!n.clickable) return false;
+                    nativeAccessibilityAction(n.id);
+                    return true;
+                }
+            }
+        };
+        sA11yHost = a.getWindow().getDecorView();
+        sA11yHost.setAccessibilityDelegate(new android.view.View.AccessibilityDelegate() {
+            @Override
+            public android.view.accessibility.AccessibilityNodeProvider getAccessibilityNodeProvider(
+                    android.view.View host) {
+                return sA11yProvider;
+            }
+        });
+    }
+
+    /**
+     * Replace the virtual tree. The wire format is one node per line:
+     * id	label	role	x	y	w	h	clickable. Tabs/newlines in labels are
+     * flattened by the Go side.
+     */
+    public static boolean setAccessibilityNodes(String data) {
+        Activity a = mSingleton;
+        if (a == null) return false;
+        installAccessibilityProvider(a);
+        java.util.List<A11yNode> next = new java.util.ArrayList<>();
+        if (data != null && !data.isEmpty()) {
+            for (String line : data.split("\n")) {
+                if (line.isEmpty()) continue;
+                String[] f = line.split("\t", -1);
+                if (f.length < 8) continue;
+                A11yNode n = new A11yNode();
+                n.id = f[0];
+                n.label = f[1];
+                n.role = f[2];
+                n.x = parseInt(f[3]);
+                n.y = parseInt(f[4]);
+                n.w = parseInt(f[5]);
+                n.h = parseInt(f[6]);
+                n.clickable = "1".equals(f[7]);
+                next.add(n);
+            }
+        }
+        synchronized (sA11yNodes) {
+            sA11yNodes.clear();
+            sA11yNodes.addAll(next);
+        }
+        return true;
+    }
+
+    private static int parseInt(String s) {
+        try { return Integer.parseInt(s); } catch (Exception e) { return 0; }
+    }
+
     public static boolean accessibilityEnabled() {
         Activity a = mSingleton;
         if (a == null) return false;
