@@ -6,7 +6,7 @@ import (
 	"github.com/sixnineone/meui/graphics"
 	"github.com/sixnineone/meui/platform"
 
-	"github.com/sixnineone/meui-gl/render"
+	"github.com/sixnineone/meui-render"
 )
 
 // Compile-time proof that the SDL3 window backend satisfies its contract.
