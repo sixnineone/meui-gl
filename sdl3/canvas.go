@@ -2,7 +2,7 @@ package sdl3
 
 import (
 	"github.com/sixnineone/meui/graphics"
-	"github.com/sixnineone/mobilegles"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 
 	"github.com/sixnineone/meui-render"
 )

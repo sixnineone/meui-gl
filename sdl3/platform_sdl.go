@@ -21,7 +21,7 @@ import (
 	"github.com/ebitengine/purego"
 	"github.com/sixnineone/meui/graphics"
 	"github.com/sixnineone/meui/platform"
-	"github.com/sixnineone/mobilegles"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 
 	sdl "github.com/sixnineone/meui-sdl"
 )

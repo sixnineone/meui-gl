@@ -4,7 +4,7 @@ import (
 	"sync"
 
 	"github.com/sixnineone/meui/platform"
-	"github.com/sixnineone/mobilegles"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 )
 
 // lifecycleBroker is the process-wide application state. SDL delivers lifecycle

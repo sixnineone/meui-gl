@@ -11,7 +11,7 @@ import (
 
 	"github.com/sixnineone/meui/keymap"
 	"github.com/sixnineone/meui/platform"
-	"github.com/sixnineone/mobilegles"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 )
 
 // TestTheKeyReachesTheToolkitBeforeTheKeymapActs: Escape is bound to window.close in the keymap. The

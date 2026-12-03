@@ -3,7 +3,7 @@ package window
 import (
 	"testing"
 
-	"github.com/sixnineone/mobilegles"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 )
 
 // safeCall swallows panics. mobilegles.NewCanvas panics without an

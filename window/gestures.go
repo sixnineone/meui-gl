@@ -18,7 +18,7 @@ import (
 	"math"
 	"time"
 
-	"github.com/sixnineone/mobilegles"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 )
 
 const (

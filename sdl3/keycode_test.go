@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/sixnineone/meui/platform"
-	"github.com/sixnineone/mobilegles"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 )
 
 // The platform vocabulary is meui-owned now; this test is the adapter's promise

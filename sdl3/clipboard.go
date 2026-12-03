@@ -2,7 +2,7 @@ package sdl3
 
 import (
 	"github.com/sixnineone/meui/platform"
-	"github.com/sixnineone/mobilegles"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 )
 
 // Install the SDL clipboard as the toolkit's OS-clipboard backend. The memory

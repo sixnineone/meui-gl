@@ -32,7 +32,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/sixnineone/meui/platform"
-	"github.com/sixnineone/mobilegles"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 )
 
 // dialogTimeout bounds the wait for an answer. It is a variable so a test can

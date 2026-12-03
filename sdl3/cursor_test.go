@@ -3,7 +3,7 @@ package sdl3
 import (
 	"testing"
 
-	"github.com/sixnineone/mobilegles"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 )
 
 // The window's edge zones must map to the right diagonal. The toolkit's

@@ -14,7 +14,7 @@ import (
 	"github.com/sixnineone/meui/graphics"
 	"github.com/sixnineone/meui/keymap"
 	"github.com/sixnineone/meui/platform"
-	"github.com/sixnineone/mobilegles"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 )
 
 // Window is a shim around internal/window.Window that accepts a
