@@ -9,7 +9,9 @@ import "github.com/sixnineone/meui-gl/sdl3"
 ```
 
 `window/` is the lower-level window shim; `sdl3/` is the adapter an application uses
-with `meui.App`. It also carries the Android JNI surface used by the mobile host.
+with `meui.App`. Android platform services and Java live in
+[`meui-android`](https://github.com/sixnineone/meui-android); this module keeps the
+SDL window, scale, insets and lifecycle hooks.
 
 ## Build
 
