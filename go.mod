@@ -14,6 +14,6 @@ require (
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0 // indirect
 	github.com/llgcode/draw2d v0.0.0-20260213073409-1c39bbefe083 // indirect
 	github.com/sixnineone/meui-render v0.2.1
-	github.com/sixnineone/meui-render-gl v0.2.1
+	github.com/sixnineone/meui-render-gl v0.2.2
 	golang.org/x/image v0.41.0 // indirect
 )

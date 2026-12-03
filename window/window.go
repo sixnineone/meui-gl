@@ -311,6 +311,9 @@ func New(opts ...Option) (*Window, error) {
 		return nil, fmt.Errorf("window: mobilegles.Init: %w", err)
 	}
 
+	if os.Getenv("MEUI_GL3") == "1" {
+		mobilegles.SetGLContextVersion(3, 3, mobilegles.GLProfileCompatibility)
+	}
 	mw := mobilegles.InitWindow(w.Size.Width, w.Size.Height)
 	// InitWindow returns a window object even when it could not open one, so
 	// ask why separately. Continuing here used to hand back a "working"
