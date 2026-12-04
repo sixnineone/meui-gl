@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"github.com/sixnineone/meui-gl/window"
+	mobilegles "github.com/sixnineone/meui-render-gl"
 	"github.com/sixnineone/meui/graphics"
 	"github.com/sixnineone/meui/keymap"
 	"github.com/sixnineone/meui/platform"
-	mobilegles "github.com/sixnineone/meui-render-gl"
 )
 
 // Window is a shim around internal/window.Window that accepts a
@@ -908,7 +908,9 @@ func Start(callback StartupFinishedCallback) {
 	// windows (which run their own frame loops) keep receiving events.
 	var frames int
 	last := time.Now()
+	pacer := newFramePacerFromEnv()
 	for {
+		loopStart := time.Now()
 		// Queued cross-thread work runs here, on the UI thread, before
 		// layout and paint — so widget mutations never race a frame.
 		platform.DrainTasks()
@@ -961,6 +963,7 @@ func Start(callback StartupFinishedCallback) {
 				reportStall(w, spent, budget)
 			}
 		}
+		pacer.Wait(loopStart)
 	}
 }
 
@@ -973,8 +976,11 @@ func spawnWindowLoop(w *Window) {
 		defer runtime.UnlockOSThread()
 		var frames int
 		last := time.Now()
+		pacer := newFramePacerFromEnv()
 		for !w.w.IsClosed() {
+			start := time.Now()
 			w.w.RunFrame(&frames, &last)
+			pacer.Wait(start)
 		}
 		dropWindow(w)
 	}()

@@ -32,6 +32,11 @@ SDL3, a display and a GL driver.
 A GL 3.3+ context automatically uses the generated GLSL programs. Older GL
 2.1/GLES 2.0 contexts use the legacy shader fallback.
 
+The composite loop is paced to 60 fps by default so an idle window does not
+busy-loop. `MEUI_FPS=120` raises the target; `MEUI_FPS=0` disables pacing. The
+pacer only sleeps the remainder of a frame, so a vsynced backend is not
+double-throttled.
+
 ## SDL3 GPU alternative
 
 For Metal, D3D12 and Vulkan, use
