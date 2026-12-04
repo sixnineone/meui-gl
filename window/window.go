@@ -756,6 +756,9 @@ func (w *Window) drawInspector(frames int) {
 	}
 	font := mobilegles.SystemFont()
 	if font == nil {
+		font = mobilegles.NewFont("system", 14, mobilegles.EmbeddedRobotoFace("Regular"))
+	}
+	if font == nil {
 		return
 	}
 	bg := mobilegles.NewPaint()
