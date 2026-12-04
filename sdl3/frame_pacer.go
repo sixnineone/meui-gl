@@ -28,6 +28,11 @@ func newFramePacer(fps int) *framePacer {
 func newFramePacerFromEnv() *framePacer {
 	raw := os.Getenv("MEUI_FPS")
 	if raw == "" {
+		// With an explicit vsync there is no need to sleep to 60 Hz too:
+		// the swap itself is the frame clock.
+		if os.Getenv("MEUI_VSYNC") == "1" {
+			return nil
+		}
 		return newFramePacer(60)
 	}
 	n, err := strconv.Atoi(raw)

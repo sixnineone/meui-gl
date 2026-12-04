@@ -40,3 +40,15 @@ func TestFramePacerWaitDoesNotDriftForward(t *testing.T) {
 		t.Fatalf("pacer deadline moved backwards: %v -> %v", first, p.next)
 	}
 }
+
+func TestVSyncDisablesDefaultPacer(t *testing.T) {
+	t.Setenv("MEUI_FPS", "")
+	t.Setenv("MEUI_VSYNC", "1")
+	if p := newFramePacerFromEnv(); p != nil {
+		t.Fatal("explicit vsync should let swap be the frame clock")
+	}
+	t.Setenv("MEUI_FPS", "30")
+	if p := newFramePacerFromEnv(); p == nil || p.interval != time.Second/30 {
+		t.Fatal("explicit MEUI_FPS should override the vsync default")
+	}
+}

@@ -341,10 +341,14 @@ func New(opts ...Option) (*Window, error) {
 		return nil, fmt.Errorf("window: mobilegles.InitRenderer: %w", err)
 	}
 
-	// Swap interval 0 on the primary context: never block in swap —
-	// the compositor throttles frame callbacks for occluded windows
-	// and a vsync'd swap would freeze the whole app (SDL#4335 class).
-	mobilegles.SetSwapInterval0()
+	// Default swap interval 0: the compositor throttles frame callbacks for
+	// occluded windows and a vsync'd swap could freeze the app (SDL#4335).
+	// MEUI_VSYNC=1 opts into vsync; the pacer then yields by default.
+	if os.Getenv("MEUI_VSYNC") == "1" {
+		mobilegles.SetSwapInterval(1)
+	} else {
+		mobilegles.SetSwapInterval0()
+	}
 
 	w.wnd = mw
 	w.canvas = mobilegles.NewCanvas(float32(mw.Width()), float32(mw.Height()))
