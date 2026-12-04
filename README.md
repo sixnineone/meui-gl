@@ -1,17 +1,21 @@
 # meui-gl
 
-The SDL3 + OpenGL adapter that hosts [MeUI](https://github.com/sixnineone/meui) windows
-on the desktop. It owns the platform window, the frame loop and the input pump, and it
-implements MeUI's `platform` seam.
+The SDL3 + OpenGL application adapter for MeUI on desktop, Android and iOS.
 
 ```go
 import "github.com/sixnineone/meui-gl/sdl3"
 ```
 
-`window/` is the lower-level window shim; `sdl3/` is the adapter an application uses
-with `meui.App`. Android platform services and Java live in
-[`meui-android`](https://github.com/sixnineone/meui-android); this module keeps the
-SDL window, scale, insets and lifecycle hooks.
+It owns the platform window, frame loop and input pump, implements MeUI's
+`platform` seam, and wires the GL renderer from `meui-render-gl` through
+`meui-render`.
+
+- `sdl3/` — application-facing adapter (`meui.App` integration)
+- `window/` — lower-level window shim
+- Android Java/JNI services live in
+  [`meui-android`](https://github.com/sixnineone/meui-android)
+- SDL window/input/lifecycle lives in
+  [`meui-sdl`](https://github.com/sixnineone/meui-sdl)
 
 ## Build
 
@@ -20,8 +24,19 @@ CGO_ENABLED=0 go build ./...
 CGO_ENABLED=0 go test ./...
 ```
 
-The windowed tests need a display and a GL driver.
+Desktop builds are cgo-free. iOS builds use cgo (`CGO_ENABLED=1 GOOS=ios`) and
+are compiled into the Xcode host in
+[`meui-ios`](https://github.com/sixnineone/meui-ios). The windowed tests need
+SDL3, a display and a GL driver.
 
-## Licence
+A GL 3.3+ context automatically uses the generated GLSL programs. Older GL
+2.1/GLES 2.0 contexts use the legacy shader fallback.
+
+## SDL3 GPU alternative
+
+For Metal, D3D12 and Vulkan, use
+[`meui-render-sdlgpu`](https://github.com/sixnineone/meui-render-sdlgpu). It
+shares `meui-sdl` for window/input and its own `graphics.Device` Canvas
+renderer.
 
 MIT — see `LICENSE`. Dependency notices are in `LICENSES/`.
