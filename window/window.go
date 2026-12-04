@@ -655,6 +655,9 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 		if w.OnDraw != nil {
 			w.OnDraw(w.canvas, w.Width(), w.Height())
 		}
+		if os.Getenv("MEUI_INSPECTOR") == "1" {
+			w.drawInspector(*frameCount)
+		}
 		w.sizeTrace("after OnDraw")
 		w.timingPaint += time.Since(w.timingStart)
 		if primsTrace {
@@ -743,6 +746,26 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 			*lastFPS = time.Now()
 		}
 	}
+}
+
+// drawInspector paints a small debug HUD. It is intentionally last, so it
+// overlays app content instead of changing layout.
+func (w *Window) drawInspector(frames int) {
+	if w == nil || w.canvas == nil {
+		return
+	}
+	font := mobilegles.SystemFont()
+	if font == nil {
+		return
+	}
+	bg := mobilegles.NewPaint()
+	bg.SetColor(0xCC000000)
+	w.canvas.DrawRect(8, 8, 230, 54, bg)
+	fg := mobilegles.NewPaint()
+	fg.SetColor(0xFFFFFFFF)
+	elapsed := time.Since(w.timingStart).Seconds() * 1000
+	w.canvas.DrawText(fmt.Sprintf("%d fps", frames), 16, 28, font, fg)
+	w.canvas.DrawText(fmt.Sprintf("frame %.1f ms", elapsed), 16, 50, font, fg)
 }
 
 // resizeIfNeeded recreates the canvas when the window size has
