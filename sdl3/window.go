@@ -546,8 +546,29 @@ func (w *Window) Content() platform.Drawable {
 // SetContent installs the content platform.Drawable (typically a
 // meui.Panel). Stored until Show wires the draw callback.
 func (w *Window) SetContent(c platform.Drawable) {
-	if w != nil {
-		w.content = c
+	if w == nil {
+		return
+	}
+	w.content = c
+	if w.w == nil {
+		return
+	}
+	var painted func()
+	if p, ok := c.(interface{ MarkPainted() }); ok {
+		painted = p.MarkPainted
+	}
+	if p, ok := c.(interface{ NeedsPaint() bool }); ok {
+		w.w.SetPaintState(p.NeedsPaint, painted)
+	} else {
+		w.w.SetPaintState(nil, painted)
+	}
+}
+
+// SetPaintState lets meui.App supply the idle-frame gate from the enclosing
+// toolkit window (the content is normally a Panel, not the window itself).
+func (w *Window) SetPaintState(needs func() bool, painted func()) {
+	if w != nil && w.w != nil {
+		w.w.SetPaintState(needs, painted)
 	}
 }
 

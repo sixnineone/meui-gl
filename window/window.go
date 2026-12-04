@@ -172,6 +172,15 @@ type Window struct {
 	// appear (without it, the window is just the background color).
 	OnDraw DrawCallback
 
+	// Optional paint gate supplied by the toolkit. When non-nil, RunFrame
+	// skips clear/draw/swap while the predicate is false. The predicate must
+	// include running animations; MarkPainted runs after a presented frame.
+	needsPaint func() bool
+	paintDone  func()
+	painted    bool
+	lastPaintW int32
+	lastPaintH int32
+
 	// CaptureNext, when armed, captures the framebuffer on the next
 	// rendered frame WITHOUT closing the window (screenshot sequences).
 	CaptureNext   bool
@@ -473,6 +482,17 @@ func (w *Window) Destroy() {
 // sources WITHOUT drawing — used by the app loop after this window
 // has closed while other windows remain open (the pump owner must
 // keep SDL_PollEvent alive or every window goes input-dead).
+// SetPaintState installs the optional idle-frame gate. The predicate may be
+// nil, which restores unconditional painting.
+func (w *Window) SetPaintState(needs func() bool, painted func()) {
+	if w == nil {
+		return
+	}
+	w.needsPaint = needs
+	w.paintDone = painted
+	w.painted = false
+}
+
 func (w *Window) RunFrameTasks() {
 	w.wnd.RunFrameTasks()
 }
@@ -525,6 +545,14 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 
 	// Gesture recognizers: long-press firing and fling momentum.
 	w.tickGestures(time.Now())
+
+	// Idle-frame gate: an unchanged window does not need clear/draw/swap.
+	// Capture requests and size changes always force a frame.
+	if w.needsPaint != nil && w.painted &&
+		!w.needsPaint() && !w.CaptureNext && w.CaptureAfterFrame == 0 &&
+		w.lastPaintW == w.Width() && w.lastPaintH == w.Height() {
+		return
+	}
 
 	// Serialize the render section across windows: the renderer's
 	// batch arrays, screen-size uniform and VBOs are process-global
@@ -614,6 +642,12 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 			mobilegles.ResetSizeProbe()
 			mobilegles.SizeProbe(w.wnd)
 		}
+		// Clear the dirty state BEFORE drawing: an animation that requests the
+		// next frame from inside Paint must leave that request set, otherwise
+		// the post-swap clear would freeze the transition after one frame.
+		if w.paintDone != nil {
+			w.paintDone()
+		}
 		if w.OnDraw != nil {
 			w.OnDraw(w.canvas, w.Width(), w.Height())
 		}
@@ -661,6 +695,8 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 			}
 		}
 		w.wnd.Swap()
+		w.painted = true
+		w.lastPaintW, w.lastPaintH = w.Width(), w.Height()
 		w.timingSwap += time.Since(w.timingStart)
 		w.timingFrames++
 		// MEUI_FRAME_SLEEP_MS: throttle the composite loop. With vsync disabled
