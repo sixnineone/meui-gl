@@ -723,12 +723,14 @@ func (w *Window) Show() {
 			rect = graphics.NewRect(0, 0,
 				float32(wpx)-ins.Left-ins.Right, float32(hpx)-bar-ins.Top-ins.Bottom)
 			layoutRan := false
+			sizeChanged := false
 			if rw, rh := w.lastContentSize(); rw != int32(rect.Width) || rh != int32(rect.Height) {
 				w.storeContentSize(int32(rect.Width), int32(rect.Height))
 				if nl, ok := w.content.(interface{ SetNeedsLayout() }); ok {
 					nl.SetNeedsLayout()
 				}
 				layoutRan = true
+				sizeChanged = true
 			}
 			// MEUI_LAYOUT_TRACE: the window is wpx x hpx, the bar is `bar`, and the
 			// content is laid out for (wpx) x (hpx-bar) and then drawn translated
@@ -741,15 +743,18 @@ func (w *Window) Show() {
 				log.Printf("[layout] window=%dx%d bar=%.0f content=%dx%d layout=%v",
 					wpx, hpx, bar, int32(rect.Width), int32(rect.Height), layoutRan)
 			}
-			// graphics.Size changed: mark for redraw so the NEXT frame repaints
-			// with the new layout — without this, the last frame painted
-			// during the resize burst can persist stale while the pump
-			// idles (the reported maximize clipping).
-			if mr, ok := w.content.(interface{ MarkForRedraw() }); ok {
-				mr.MarkForRedraw()
-			}
-			if vl, ok := w.content.(interface{ ValidateLayout() }); ok {
-				vl.ValidateLayout()
+			// Force exactly ONE follow-up frame after a content-size change.
+			// Doing this unconditionally marked the whole tree dirty on every
+			// frame, so the idle paint gate never engaged and a static demo
+			// pinned a CPU core. Layouts requested by widgets are still
+			// validated by Window.Paint itself.
+			if sizeChanged {
+				if mr, ok := w.content.(interface{ MarkForRedraw() }); ok {
+					mr.MarkForRedraw()
+				}
+				if vl, ok := w.content.(interface{ ValidateLayout() }); ok {
+					vl.ValidateLayout()
+				}
 			}
 			canvas.Save()
 			canvas.Translate(ins.Left, bar+ins.Top)
