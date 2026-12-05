@@ -16,8 +16,8 @@ github.com/sixnineone/meui v0.5.24 h1:BDBOCuwa/nuDfx7PDjvNZh09Ofwl/etwsMLzJd0l/k
 github.com/sixnineone/meui v0.5.24/go.mod h1:OaI8NncQcEtM/abc6sOnbSYcfhUTaIt0/C1EjB4SR3s=
 github.com/sixnineone/meui-render v0.2.7 h1:+7l0stonfIx6OGSHdg9nUOUBBnxKFZNP/Gnuzm3yIKQ=
 github.com/sixnineone/meui-render v0.2.7/go.mod h1:f7F3tx7MPD8aFpDjJ0z30zHrnVhdQ54mfq8Fer0GCJw=
-github.com/sixnineone/meui-render-gl v0.3.15 h1:VY0uySBOMIhtWNqR8yEP8NoqlyhF6YKgduzZ1J49HB4=
-github.com/sixnineone/meui-render-gl v0.3.15/go.mod h1:+QrppSd1Dp/EOwxQcBwvZapldjEGWT5iWaUOYqKV66s=
+github.com/sixnineone/meui-render-gl v0.3.17 h1:FZ3tOZ2b8xgNTtfgnzf6DowxIryeyJjBFRrDJNEjReM=
+github.com/sixnineone/meui-render-gl v0.3.17/go.mod h1:+QrppSd1Dp/EOwxQcBwvZapldjEGWT5iWaUOYqKV66s=
 github.com/sixnineone/meui-sdl v0.1.6 h1:Wr7ZUz03idjIzczjXDekQZU9SYMgfpIaA5LIWJ46+ZE=
 github.com/sixnineone/meui-sdl v0.1.6/go.mod h1:ZOLw1iWMK+aJINch2nIGwNOEhwHMVZNuqH5SZzRrvsg=
 golang.org/x/image v0.41.0 h1:8wS72eGJMJaBxK6okTzd4WaXumUlTVlb753MlsSvTCo=
