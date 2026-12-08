@@ -221,6 +221,11 @@ type Window struct {
 	// window, which is what the platform does at the root of the stack.
 	OnBack func() bool
 
+	// OnTouchCancel fires when the OS cancels the primary touch (back-edge
+	// gesture, system dialog, lost window). Return true when the app consumed
+	// the cancellation; the synthetic mouse-up and fling are then suppressed.
+	OnTouchCancel func() bool
+
 	// OnFileDrop fires on OS file-drop events.
 	OnFileDrop FileDropCallback
 
@@ -885,7 +890,22 @@ func (w *Window) handle(e mobilegles.Event) {
 			w.handleTouchAsMouse(mobilegles.EventMouseMove, e.X, e.Y)
 			w.gest.onTouchMove(e.X, e.Y, time.Now())
 		}
-	case mobilegles.EventTouchUp, mobilegles.EventTouchCancel:
+	case mobilegles.EventTouchCancel:
+		cancelled := false
+		if w.OnTouchCancel != nil {
+			cancelled = w.OnTouchCancel()
+		}
+		if w.touchActive {
+			w.touchActive = false
+			w.gest.onTouchUp(time.Now())
+		}
+		if !cancelled && w.gest.st.longPressFired {
+			w.handle(mobilegles.Event{Type: mobilegles.EventMouseUp, X: e.X, Y: e.Y, Button: mobilegles.ButtonRight, Mod: w.mod})
+		} else if !cancelled {
+			w.handleTouchAsMouse(mobilegles.EventMouseUp, e.X, e.Y)
+		}
+		w.gest.st = gestureState{}
+	case mobilegles.EventTouchUp:
 		if w.touchActive {
 			w.touchActive = false
 			vel := w.gest.onTouchUp(time.Now())

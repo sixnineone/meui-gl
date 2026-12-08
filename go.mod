@@ -8,7 +8,7 @@ require (
 	github.com/sixnineone/meui v0.5.24
 )
 
-require github.com/sixnineone/meui-sdl v0.1.7
+require github.com/sixnineone/meui-sdl v0.1.8
 
 require github.com/go-text/typesetting v0.3.5 // indirect
 

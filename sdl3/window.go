@@ -1293,6 +1293,9 @@ func (w *Window) bindInput() {
 	w.w.OnBack = func() bool {
 		return deliver(&platform.Event{Type: platform.EventBack})
 	}
+	w.w.OnTouchCancel = func() bool {
+		return deliver(&platform.Event{Type: platform.EventTouchCancel})
+	}
 	w.w.OnKeyUp = func(key mobilegles.Keycode, mod mobilegles.KeyMod, repeat bool) bool {
 		return deliver(&platform.Event{Type: platform.EventKeyUp, Key: platform.KeyCode(key), Mods: platform.Modifiers(mod), Repeat: repeat})
 	}
