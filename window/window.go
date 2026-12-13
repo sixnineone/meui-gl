@@ -325,7 +325,7 @@ func New(opts ...Option) (*Window, error) {
 		return nil, fmt.Errorf("window: mobilegles.Init: %w", err)
 	}
 
-	if os.Getenv("MEUI_GL3") == "1" {
+	if envGet("MEUI_GL3") == "1" {
 		mobilegles.SetGLContextVersion(3, 3, mobilegles.GLProfileCompatibility)
 	}
 	mw := mobilegles.InitWindow(w.Size.Width, w.Size.Height)
@@ -349,7 +349,7 @@ func New(opts ...Option) (*Window, error) {
 	// Default swap interval 0: the compositor throttles frame callbacks for
 	// occluded windows and a vsync'd swap could freeze the app (SDL#4335).
 	// MEUI_VSYNC=1 opts into vsync; the pacer then yields by default.
-	if os.Getenv("MEUI_VSYNC") == "1" {
+	if envGet("MEUI_VSYNC") == "1" {
 		mobilegles.SetSwapInterval(1)
 	} else {
 		mobilegles.SetSwapInterval0()
@@ -639,7 +639,7 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 		// collapses mid-run has stopped drawing; a window whose count stays
 		// flat is drawing into a clip that eats it.
 		// Do not combine with MEUI_FRAME_STATS: both consume the same counters.
-		primsTrace := os.Getenv("MEUI_FRAME_PRIMS") != ""
+		primsTrace := envGet("MEUI_FRAME_PRIMS") != ""
 		w.canvas.ClearWithViewport(bg, 0, 0, w.Width(), w.Height())
 		w.sizeTrace("after ClearViewport")
 		// MEUI_EVENT_DEBUG: re-read the GL viewport AFTER the clear that sets it.
@@ -680,7 +680,7 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 		}
 		if w.CaptureAfterFrame > 0 && *frameCount+1 >= w.CaptureAfterFrame {
 			mobilegles.FlushBatches()
-			if os.Getenv("MEUI_FRAME_STATS") == "1" {
+			if envGet("MEUI_FRAME_STATS") == "1" {
 				s := mobilegles.GetFrameStats()
 				fmt.Printf("[framestats] prims=%d draws=%d flushes=%d frames=%d\n",
 					s.Primitives, s.DrawCalls, s.Flushes, *frameCount+1)
@@ -700,7 +700,7 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 		// up as multi-window corruption. Nothing may be pending at Swap.
 		mobilegles.FlushBatches()
 		w.timingFlush += time.Since(w.timingStart)
-		if os.Getenv("MEUI_BATCH_AUDIT") == "1" {
+		if envGet("MEUI_BATCH_AUDIT") == "1" {
 			if n := mobilegles.PendingBatchVerts(); n != 0 {
 				fmt.Printf("[batch audit] window %q (%dx%d) swapped with %d vertices still pending\n",
 					w.Title, w.Width(), w.Height(), n)
@@ -716,7 +716,7 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 		// clear-caller trace measured; if the corruption depends on the loop running
 		// flat out - a compositor that never sees a settled frame, or shared state
 		// raced at ~1 kHz - throttling it will move the rate harness.
-		if ms := os.Getenv("MEUI_FRAME_SLEEP_MS"); ms != "" {
+		if ms := envGet("MEUI_FRAME_SLEEP_MS"); ms != "" {
 			if n, err := strconv.Atoi(ms); err == nil && n > 0 {
 				time.Sleep(time.Duration(n) * time.Millisecond)
 			}
@@ -730,7 +730,7 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 		// means the budget is the compositor/vsync and not our drawing, while a
 		// large `paint` points at submission (see MIGRATION.md, render
 		// performance).
-		if os.Getenv("MEUI_FRAME_TIMING") == "1" && time.Since(*lastFPS) > time.Second {
+		if envGet("MEUI_FRAME_TIMING") == "1" && time.Since(*lastFPS) > time.Second {
 			if n := w.timingFrames; n > 0 {
 				ms := func(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 / float64(n) }
 				fmt.Printf("[frametiming] paint=%.2fms flush=%.2fms swap=%.2fms total=%.2fms frames=%d\n",
@@ -738,7 +738,7 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 			}
 			w.timingStart, w.timingPaint, w.timingFlush, w.timingSwap, w.timingFrames = time.Time{}, 0, 0, 0, 0
 		}
-		if os.Getenv("MEUI_FRAME_STATS") == "1" && time.Since(*lastFPS) > time.Second {
+		if envGet("MEUI_FRAME_STATS") == "1" && time.Since(*lastFPS) > time.Second {
 			s := mobilegles.GetFrameStats()
 			fmt.Printf("[framestats] prims=%d draws=%d flushes=%d frames=%d\n",
 				s.Primitives, s.DrawCalls, s.Flushes, *frameCount)

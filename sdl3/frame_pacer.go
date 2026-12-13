@@ -1,7 +1,6 @@
 package sdl3
 
 import (
-	"os"
 	"strconv"
 	"time"
 )
@@ -26,11 +25,11 @@ func newFramePacer(fps int) *framePacer {
 // negative value) disables pacing. Invalid values fall back to 60 rather than
 // silently uncapping a production loop.
 func newFramePacerFromEnv() *framePacer {
-	raw := os.Getenv("MEUI_FPS")
+	raw := envGet("MEUI_FPS")
 	if raw == "" {
 		// With an explicit vsync there is no need to sleep to 60 Hz too:
 		// the swap itself is the frame clock.
-		if os.Getenv("MEUI_VSYNC") == "1" {
+		if envGet("MEUI_VSYNC") == "1" {
 			return nil
 		}
 		return newFramePacer(60)
