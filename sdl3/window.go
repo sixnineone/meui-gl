@@ -488,8 +488,18 @@ func (w *Window) syncTextInput() {
 		eventDebug("syncTextInput active=%v area=%v (cached active=%v)", active, area, w.textInputActive)
 	}
 	focusType := "<none>"
-	if fc, ok := w.sink.(interface{ FocusedChild() interface{} }); ok {
-		focusType = fmt.Sprintf("%T", fc.FocusedChild())
+	// FocusedChild() returns meui.Widget; match via reflection-free
+	// structural check on the concrete method set the sink exposes.
+	if v := reflect.ValueOf(w.sink); v.IsValid() {
+		m := v.MethodByName("FocusedChild")
+		if m.IsValid() && m.Type().NumOut() == 1 {
+			out := m.Call(nil)
+			if len(out) == 1 && !out[0].IsNil() {
+				focusType = fmt.Sprintf("%T", out[0].Interface())
+			} else {
+				focusType = "<nil>"
+			}
+		}
 	}
 	traceTextInput(active, area, w.textInputActive, focusType)
 	if active == w.textInputActive && area == w.textInputArea {
