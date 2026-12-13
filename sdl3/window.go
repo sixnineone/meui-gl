@@ -1027,6 +1027,13 @@ func (w *Window) bindInput() {
 	if w.sink == nil {
 		return
 	}
+	// Touch taps never reach deliver() below: the low-level window
+	// synthesizes mouse events from touches and calls the OnMouse*
+	// callbacks directly. Without this hook the soft keyboard never
+	// syncs on Android (focus changes, keyboard doesn't).
+	if w.w != nil {
+		w.w.OnSyntheticMouse = w.syncTextInput
+	}
 	deliver := func(ev *platform.Event) bool {
 		if ev.When.IsZero() {
 			ev.When = time.Now()

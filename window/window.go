@@ -226,6 +226,12 @@ type Window struct {
 	// the cancellation; the synthetic mouse-up and fling are then suppressed.
 	OnTouchCancel func() bool
 
+	// OnSyntheticMouse fires after a touch-synthesized mouse event has been
+	// dispatched (press, move or release). The shim uses it to sync the
+	// soft keyboard: touch never passes through its deliver() path, so
+	// without this hook a focused field on Android never raises the IME.
+	OnSyntheticMouse func()
+
 	// OnFileDrop fires on OS file-drop events.
 	OnFileDrop FileDropCallback
 
@@ -816,6 +822,9 @@ func (w *Window) handleTouchAsMouse(mouseType mobilegles.EventType, x, y float32
 		Button: mobilegles.ButtonLeft,
 		Mod:    w.mod,
 	})
+	if w.OnSyntheticMouse != nil {
+		w.OnSyntheticMouse()
+	}
 }
 
 func (w *Window) handle(e mobilegles.Event) {
