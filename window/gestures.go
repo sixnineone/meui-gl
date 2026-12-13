@@ -60,10 +60,13 @@ type flingState struct {
 type gestureRecognizer struct {
 	st    gestureState
 	fling flingState
-	// velocity smoothing
+	// velocity: least-squares fit over recent samples (same model as
+	// core VelocityTracker; kept local to avoid a shim->core cycle in
+	// this package's import graph — meui-gl/window already depends on
+	// core meui, but the recognizer predates it and stays leaf-local).
+	samples        [][3]float64 // t(sec), x, y
 	lastX, lastY   float32
 	lastTime       time.Time
-	velSmoothed    float32
 	haveLastSample bool
 }
 
@@ -75,7 +78,8 @@ func newGestureRecognizer() *gestureRecognizer {
 func (g *gestureRecognizer) onTouchDown(x, y float32, now time.Time) bool {
 	g.st = gestureState{downX: x, downY: y, downTime: now}
 	g.lastX, g.lastY, g.lastTime = x, y, now
-	g.velSmoothed = 0
+	g.samples = g.samples[:0]
+	g.samples = append(g.samples, [3]float64{float64(now.UnixNano()) / 1e9, float64(x), float64(y)})
 	g.haveLastSample = false
 	stopped := g.fling.active
 	g.fling.active = false
@@ -85,12 +89,9 @@ func (g *gestureRecognizer) onTouchDown(x, y float32, now time.Time) bool {
 // onTouchMove updates tracking and velocity; returns true when the move
 // cancels a pending long-press (travel beyond slop).
 func (g *gestureRecognizer) onTouchMove(x, y float32, now time.Time) bool {
-	if g.haveLastSample {
-		dt := now.Sub(g.lastTime).Seconds()
-		if dt > 0 {
-			instV := (y - g.lastY) / float32(dt)
-			g.velSmoothed = g.velSmoothed*0.7 + instV*0.3
-		}
+	g.samples = append(g.samples, [3]float64{float64(now.UnixNano()) / 1e9, float64(x), float64(y)})
+	if len(g.samples) > 64 {
+		g.samples = g.samples[len(g.samples)-64:]
 	}
 	g.lastX, g.lastY, g.lastTime = x, y, now
 	g.haveLastSample = true
@@ -106,9 +107,43 @@ func (g *gestureRecognizer) onTouchMove(x, y float32, now time.Time) bool {
 }
 
 // onTouchUp ends tracking; returns the release velocity (px/s) for
-// fling detection.
+// fling detection. Least-squares fit over the last 100ms (Android
+// VelocityTracker model); a stationary tail (>90ms without movement
+// at the final samples) reports zero so a held finger cannot fling.
 func (g *gestureRecognizer) onTouchUp(now time.Time) float32 {
-	return g.velSmoothed
+	pts := g.samples
+	if len(pts) < 2 {
+		return 0
+	}
+	last := pts[len(pts)-1]
+	cutoff := last[0] - 0.1
+	for len(pts) > 0 && pts[0][0] < cutoff {
+		pts = pts[1:]
+	}
+	if len(pts) < 2 {
+		return 0
+	}
+	prev := pts[len(pts)-2]
+	if last[0]-prev[0] > 0.09 && last[1] == prev[1] && last[2] == prev[2] {
+		return 0
+	}
+	t0 := pts[0][0]
+	var sx, sy, st, stt, sxt, syt, cnt float64
+	for _, p := range pts {
+		t := p[0] - t0
+		sx += p[1]
+		sy += p[2]
+		st += t
+		stt += t * t
+		sxt += p[1] * t
+		syt += p[2] * t
+		cnt++
+	}
+	den := cnt*stt - st*st
+	if math.Abs(den) < 1e-9 {
+		return 0
+	}
+	return float32((cnt*syt - sy*st) / den)
 }
 
 // shouldLongPress reports whether a long-press fires this frame.
