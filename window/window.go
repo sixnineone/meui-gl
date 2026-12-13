@@ -806,6 +806,9 @@ func (w *Window) resizeIfNeeded() {
 // handleTouchAsMouse re-enters handle() with a synthetic mouse event so
 // touch input drives the exact same widget code paths as the mouse.
 func (w *Window) handleTouchAsMouse(mouseType mobilegles.EventType, x, y float32) {
+	if envGet("MEUI_TOUCH_TRACE") != "" {
+		log.Printf("[touchsynth] type=%d at (%.0f,%.0f) touchActive=%v", int(mouseType), x, y, w.touchActive)
+	}
 	w.handle(mobilegles.Event{
 		Type:   mouseType,
 		X:      x,
