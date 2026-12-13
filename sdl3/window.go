@@ -487,6 +487,7 @@ func (w *Window) syncTextInput() {
 	if envGet("MEUI_EVENT_DEBUG") != "" {
 		eventDebug("syncTextInput active=%v area=%v (cached active=%v)", active, area, w.textInputActive)
 	}
+	traceTextInput(active, area, w.textInputActive)
 	if active == w.textInputActive && area == w.textInputArea {
 		return
 	}
