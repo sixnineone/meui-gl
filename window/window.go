@@ -472,7 +472,7 @@ func (w *Window) Dim() (int32, int32) { return w.wnd.Width(), w.wnd.Height() }
 // Close requests a graceful shutdown. The main loop will exit at
 // the next iteration. Safe to call from any callback.
 func (w *Window) Close() {
-	if os.Getenv("MEUI_EVENT_DEBUG") != "" {
+	if envGet("MEUI_EVENT_DEBUG") != "" {
 		buf := make([]byte, 4096)
 		n := runtime.Stack(buf, false)
 		fmt.Printf("[close-stack] Close() called from:\n%s", buf[:n])
@@ -525,7 +525,7 @@ func (w *Window) IsClosed() bool { return w.wnd.ShouldClose() }
 // goroutine. (Multi-window apps use RunFrame from the shim's composite
 // loop instead.)
 func (w *Window) Run() error {
-	if os.Getenv("MEUI_LAYOUT_DEBUG") != "" {
+	if envGet("MEUI_LAYOUT_DEBUG") != "" {
 		fmt.Printf("[run] window=%p\n", w)
 	}
 	frameCount := 0
@@ -542,7 +542,7 @@ func (w *Window) Run() error {
 // keep them per window.
 func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 	w.wnd.PollEvents(func(e mobilegles.Event) {
-		if os.Getenv("MEUI_LAYOUT_DEBUG") != "" && e.Type != mobilegles.EventNone {
+		if envGet("MEUI_LAYOUT_DEBUG") != "" && e.Type != mobilegles.EventNone {
 			fmt.Printf("[windowEvent] type=%d\n", e.Type)
 		}
 		w.handle(e)
@@ -951,7 +951,7 @@ func (w *Window) handle(e mobilegles.Event) {
 		if cb == nil {
 			cb = w.MouseDown
 		}
-		if os.Getenv("MEUI_LAYOUT_DEBUG") != "" {
+		if envGet("MEUI_LAYOUT_DEBUG") != "" {
 			fmt.Printf("[handle] mouseDown dispatch, onMouseDown=%v\n", w.OnMouseDown != nil)
 		}
 		if cb != nil {

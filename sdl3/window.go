@@ -1681,7 +1681,7 @@ func MouseLeftDown() bool { return mobilegles.MouseLeftDown() }
 func VideoDriver() string { return mobilegles.VideoDriver() }
 
 func eventDebug(format string, args ...any) {
-	if os.Getenv("MEUI_EVENT_DEBUG") != "" {
+	if envGet("MEUI_EVENT_DEBUG") != "" {
 		log.Printf("[shim] "+format, args...)
 	}
 }
