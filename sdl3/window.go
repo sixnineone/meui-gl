@@ -1025,6 +1025,9 @@ func (w *Window) bindInput() {
 		return
 	}
 	deliver := func(ev *platform.Event) bool {
+		if ev.When.IsZero() {
+			ev.When = time.Now()
+		}
 		// Physical pointer coordinates become logical content coordinates
 		// before the bar/inset shifts.
 		if scale := w.Scale(); scale > 1 {
