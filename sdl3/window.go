@@ -487,7 +487,11 @@ func (w *Window) syncTextInput() {
 	if envGet("MEUI_EVENT_DEBUG") != "" {
 		eventDebug("syncTextInput active=%v area=%v (cached active=%v)", active, area, w.textInputActive)
 	}
-	traceTextInput(active, area, w.textInputActive)
+	focusType := "<none>"
+	if fc, ok := w.sink.(interface{ FocusedChild() interface{} }); ok {
+		focusType = fmt.Sprintf("%T", fc.FocusedChild())
+	}
+	traceTextInput(active, area, w.textInputActive, focusType)
 	if active == w.textInputActive && area == w.textInputArea {
 		return
 	}

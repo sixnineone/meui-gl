@@ -15,7 +15,7 @@ import (
 // soft-keyboard handoff on a device/emulator. The app-private data
 // dir is tried first (no storage permission needed); the working
 // directory is the fallback; /sdcard is last.
-func traceTextInput(active bool, area graphics.Rect, cached bool) {
+func traceTextInput(active bool, area graphics.Rect, cached bool, focusType string) {
 	if envGet("MEUI_EVENT_DEBUG") == "" {
 		return
 	}
@@ -33,6 +33,6 @@ func traceTextInput(active bool, area graphics.Rect, cached bool) {
 		}
 	}
 	defer f.Close()
-	fmt.Fprintf(f, "%s syncTextInput active=%v area=%v cached=%v\n",
-		time.Now().Format("15:04:05.000"), active, area, cached)
+	fmt.Fprintf(f, "%s syncTextInput active=%v area=%v cached=%v focus=%s\n",
+		time.Now().Format("15:04:05.000"), active, area, cached, focusType)
 }
