@@ -635,6 +635,9 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 			fmt.Printf("=== FRAME %d size=%dx%d ===\n", *frameCount, w.Width(), w.Height())
 		}
 		bg := uint32(w.Background)
+		if envGet("MEUI_EVENT_DEBUG") != "" {
+			traceBgClear(bg, w)
+		}
 		if w.Transparent {
 			bg = 0 // alpha 0: desktop shows through the rounded corners
 		}
@@ -1178,4 +1181,21 @@ func (w *Window) sizeTrace(where string) {
 	gw, gh, gok := mobilegles.GLXDrawableSize()
 	log.Printf("[size] %-18s window=%dx%d canvas=%.0fx%.0f glx=%dx%d ok=%v",
 		where, w.Width(), w.Height(), cw, ch, gw, gh, gok)
+}
+
+// traceBgClear appends the per-frame clear colour once to the trace
+// file (first frames only, to keep the file small).
+var bgClearTraced int
+
+func traceBgClear(bg uint32, w *Window) {
+	if bgClearTraced >= 3 {
+		return
+	}
+	bgClearTraced++
+	f, err := os.OpenFile("meui-trace.txt", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "clear bg=%08x win=%p transparent=%v\n", bg, w, w.Transparent)
 }
