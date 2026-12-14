@@ -1087,6 +1087,34 @@ func (w *Window) bindInput() {
 	// syncs on Android (focus changes, keyboard doesn't).
 	if w.w != nil {
 		w.w.OnSyntheticMouse = w.syncTextInput
+		// Damage hook (opt-in partial repaint, RENDER-4): the sink's
+		// logical damage rect scaled to physical pixels.
+		w.w.DamageRectFn = func() (int32, int32, int32, int32, bool) {
+			src, ok := w.sink.(interface {
+				DamageRect() (graphics.Rect, bool)
+			})
+			if !ok {
+				return 0, 0, 0, 0, false
+			}
+			r, ok := src.DamageRect()
+			if !ok || r.Width <= 0 || r.Height <= 0 {
+				return 0, 0, 0, 0, false
+			}
+			// Design space -> window space (fit transform + content
+			// origin), then the shim's own inset translate, then scale.
+			if ct, ok := w.sink.(interface {
+				ContentToWindow(graphics.Rect) graphics.Rect
+			}); ok {
+				r = ct.ContentToWindow(r)
+			}
+			r.X += w.insets.Left
+			r.Y += w.insets.Top
+			s := w.Scale()
+			if s == 0 {
+				s = 1
+			}
+			return int32(r.X * s), int32(r.Y * s), int32(r.Width * s), int32(r.Height * s), true
+		}
 	}
 	deliver := func(ev *platform.Event) bool {
 		if ev.When.IsZero() {
