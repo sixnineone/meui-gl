@@ -172,6 +172,11 @@ type Window struct {
 	// appear (without it, the window is just the background color).
 	OnDraw DrawCallback
 
+	// DamageRectFn, when set by the host shim, reports the sink's
+	// current damage rect (top-down surface coords) for opt-in
+	// partial repaint (MEUI_DAMAGE_REPAINT=1). Nil = full clear.
+	DamageRectFn func() (x, y, w, h int32, ok bool)
+
 	// Optional paint gate supplied by the toolkit. When non-nil, RunFrame
 	// skips clear/draw/swap while the predicate is false. The predicate must
 	// include running animations; MarkPainted runs after a presented frame.
@@ -646,7 +651,20 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 		// flat is drawing into a clip that eats it.
 		// Do not combine with MEUI_FRAME_STATS: both consume the same counters.
 		primsTrace := envGet("MEUI_FRAME_PRIMS") != ""
-		w.canvas.ClearWithViewport(bg, 0, 0, w.Width(), w.Height())
+		// Opt-in partial repaint (RENDER-4): with MEUI_DAMAGE_REPAINT=1
+		// and a damage rect from the sink, clear only that rect; the
+		// retained surface outside it is presented unchanged. Default
+		// (flag unset, no sink hook, or empty damage) is the full clear.
+		damageRepaint := false
+		if envGet("MEUI_DAMAGE_REPAINT") == "1" && w.DamageRectFn != nil && !w.Transparent {
+			if dx, dy, dw, dh, ok := w.DamageRectFn(); ok && dw > 0 && dh > 0 {
+				w.canvas.ClearDamage(bg, dx, dy, dw, dh)
+				damageRepaint = true
+			}
+		}
+		if !damageRepaint {
+			w.canvas.ClearWithViewport(bg, 0, 0, w.Width(), w.Height())
+		}
 		w.sizeTrace("after ClearViewport")
 		// MEUI_EVENT_DEBUG: re-read the GL viewport AFTER the clear that sets it.
 		// SizeProbe normally runs earlier in the frame, so it can only ever show
