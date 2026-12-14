@@ -471,27 +471,6 @@ type textInputSource interface {
 	TextInputArea() (bool, graphics.Rect)
 }
 
-// isFitted reports whether the sink/content is a fixed-design fitted
-// viewport (core Window.SetViewportFit). Fitted scenes cover the FULL
-// surface; the shim must not also shrink/translate by safe-area insets.
-func (w *Window) isFitted() bool {
-	if vf, ok := w.sink.(interface {
-		ViewportFit() (float32, float32, float32)
-	}); ok {
-		if s, _, _ := vf.ViewportFit(); s > 0 {
-			return true
-		}
-	}
-	if vf, ok := w.content.(interface {
-		ViewportFit() (float32, float32, float32)
-	}); ok {
-		if s, _, _ := vf.ViewportFit(); s > 0 {
-			return true
-		}
-	}
-	return false
-}
-
 // syncTextInput pushes the sink's text-input state to the OS when it changes.
 //
 // Without this nothing calls SDL_StartTextInput after window creation, so an
@@ -830,27 +809,17 @@ func (w *Window) Show() {
 		// surface divided by the density; Scale() maps them back exactly once.
 		// The content still stays out of the safe area, and the same 0-based
 		// rule applies.
-		//
-		// EXCEPTION — fitted viewports (SetViewportFit): the scene is
-		// cover-scaled over the FULL surface and anchors at (0,0); shrinking
-		// by the insets first and then cropping inside double-counts them
-		// (dead band on top/left above the authored margins). Fitted
-		// scenes author their own top margin for the bars.
-		fitted := w.isFitted()
 		scale := w.Scale()
 		lw := float32(wpx) / scale
 		lh := float32(hpx) / scale
 		rect = graphics.NewRect(0, 0, lw, lh)
-		paintInsLeft, paintInsTop := ins.Left, ins.Top
-		if fitted {
-			paintInsLeft, paintInsTop = 0, 0
-		} else if ins.Left != 0 || ins.Top != 0 || ins.Right != 0 || ins.Bottom != 0 {
+		if ins.Left != 0 || ins.Top != 0 || ins.Right != 0 || ins.Bottom != 0 {
 			rect = graphics.NewRect(0, 0,
 				lw-ins.Left-ins.Right, lh-ins.Top-ins.Bottom)
 		}
 		canvas.Save()
 		canvas.Scale(scale, scale)
-		canvas.Translate(paintInsLeft, paintInsTop)
+		canvas.Translate(ins.Left, ins.Top)
 		if cb := lookupDrawCallback(w.content); cb != nil {
 			cb(wrap, rect)
 		} else {
@@ -1096,9 +1065,7 @@ func (w *Window) bindInput() {
 		// same rule applies: the content tree is 0-based, and this is the only
 		// place that converts. Forgetting it here would leave every hit target
 		// offset by the inset while the paint looked right.
-		// Fitted viewports skip this (paint covers the full surface; the
-		// sink's contentPoint inverses the fit transform itself).
-		if !w.isFitted() && (w.insets.Left != 0 || w.insets.Top != 0) {
+		if w.insets.Left != 0 || w.insets.Top != 0 {
 			switch ev.Type {
 			case platform.EventMouseDown, platform.EventMouseUp, platform.EventMouseMove, platform.EventMouseDrag, platform.EventMouseWheel:
 				ev.Pos.X -= w.insets.Left
