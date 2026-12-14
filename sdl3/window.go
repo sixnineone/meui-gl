@@ -776,7 +776,7 @@ func (w *Window) Show() {
 				w.startRasterThread()
 				w.w.UnmakeCurrent()
 				done := make(chan struct{})
-				w.rasterJobs <- rasterJob{rec: recorder, dst: wrapCanvas(canvas).Device(), done: done}
+				w.rasterJobs <- rasterJob{rec: recorder, dst: wrapCanvas(canvas).Device(), done: done, bg: w.w.Background, w: int32(wpx), h: int32(hpx)}
 				<-done
 				w.w.PresentedByRaster = true
 				eventDebug("raster-thread ops=%d handoff+replay=%v", len(recorder.Ops), time.Since(t0))
@@ -953,6 +953,8 @@ type rasterJob struct {
 	rec  *graphics.RecordingDevice
 	dst  graphics.Device
 	done chan struct{}
+	bg   mobilegles.Color
+	w, h int32
 }
 
 // startRasterThread launches the FRAME-3 raster goroutine (once). It
@@ -969,9 +971,13 @@ func (w *Window) startRasterThread() {
 			for job := range w.rasterJobs {
 				if w.w.MakeCurrent() {
 					mobilegles.InvalidateGLStateCache()
-					if os.Getenv("MEUI_RASTER_THREAD") == "1" && len(job.rec.Ops) > 0 {
-						eventDebug("raster-thread first ops: %+v | %+v", job.rec.Ops[0], job.rec.Ops[1])
-					}
+					// MakeCurrent/ApplyBaseContextState leaves the
+					// viewport at the probed logical size; the frame
+					// was recorded against the physical drawable.
+					// Re-assert screen size + viewport (and re-clear:
+					// the UI thread's clear is not in the op log).
+					mobilegles.SetScreenSize(float32(job.w), float32(job.h))
+					job.dst.ClearWithViewport(uint32(job.bg), 0, 0, job.w, job.h)
 					job.rec.Replay(job.dst)
 					mobilegles.FlushBatches()
 					w.w.Swap()
