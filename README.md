@@ -10,6 +10,8 @@ It owns the platform window, frame loop and input pump, implements MeUI's
 `platform` seam, and wires the GL renderer from `meui-render-gl` through
 `meui-render`.
 
+Current release: **v0.5.40**.
+
 - `sdl3/` — application-facing adapter (`meui.App` integration)
 - `window/` — lower-level window shim
 - Android Java/JNI services live in
@@ -31,6 +33,11 @@ SDL3, a display and a GL driver.
 
 A GL 3.3+ context automatically uses the generated GLSL programs. Older GL
 2.1/GLES 2.0 contexts use the legacy shader fallback.
+
+Touch input syncs the soft keyboard after synthesized mouse events
+(`OnSyntheticMouse` hook), fitted viewports paint without inset
+double-counting, and the touch recognizer uses least-squares velocity
+with frame-clock flings (shared semantics with core `gestures.go`).
 
 The composite loop is paced to 60 fps by default so an idle window does not
 busy-loop. `MEUI_FPS=120` raises the target; `MEUI_FPS=0` disables pacing. The
