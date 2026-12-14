@@ -741,6 +741,25 @@ func (w *Window) Show() {
 		// bounds (the maximize-clip bug). Idempotent and cheap.
 		mobilegles.SetScreenSize(float32(wpx), float32(hpx))
 		wrap := wrapCanvas(canvas)
+		// Raster-record prototype (FRAME-3): when MEUI_RASTER_RECORD=1,
+		// painting goes into a RecordingDevice over a null sink and the
+		// op log is replayed onto the real device at frame end (below).
+		// Same-thread execution for now; the record/replay seam is the
+		// production shape for a raster thread. Default off.
+		var recorder *graphics.RecordingDevice
+		if envGet("MEUI_RASTER_RECORD") == "1" {
+			recorder = graphics.NewRecordingDevice(graphics.NewTestDevice(float32(wpx), float32(hpx)))
+			wrap = graphics.NewCanvas(recorder)
+		}
+		defer func() {
+			if recorder != nil {
+				t0 := time.Now()
+				recorder.Replay(wrapCanvas(canvas).Device())
+				if envGet("MEUI_RASTER_RECORD") != "" {
+					eventDebug("raster-replay ops=%d replay=%v", len(recorder.Ops), time.Since(t0))
+				}
+			}
+		}()
 		// Canvas-state trace: the content is bracketed by Save/Translate/Restore
 		// and a clip reset, and a save or translate that is not balanced across a
 		// frame would offset content by a growing amount - cleared only when the
