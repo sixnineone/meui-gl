@@ -969,6 +969,9 @@ func (w *Window) startRasterThread() {
 			for job := range w.rasterJobs {
 				if w.w.MakeCurrent() {
 					mobilegles.InvalidateGLStateCache()
+					if os.Getenv("MEUI_RASTER_THREAD") == "1" && len(job.rec.Ops) > 0 {
+						eventDebug("raster-thread first ops: %+v | %+v", job.rec.Ops[0], job.rec.Ops[1])
+					}
 					job.rec.Replay(job.dst)
 					mobilegles.FlushBatches()
 					w.w.Swap()
