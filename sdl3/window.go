@@ -507,6 +507,19 @@ func (w *Window) syncTextInput() {
 	w.SetTextInput(active, area)
 }
 
+// stampTouchProps copies the low-level window's latest touch/pen
+// props (kind/pressure/tilt) onto a platform event under construction.
+func (w *Window) stampTouchProps(ev *platform.Event) {
+	if w.w == nil {
+		return
+	}
+	kind, pressure, tiltX, tiltY := w.w.TouchProps()
+	ev.Kind = platform.PointerKind(kind)
+	ev.Pressure = pressure
+	ev.TiltX = tiltX
+	ev.TiltY = tiltY
+}
+
 // SetTextInputProps implements platform.TextInputPropsSetter: maps the
 // platform keyboard request to SDL primitives and records it on the
 // SDL window (applied at the next SetTextInput(true)).
@@ -1213,7 +1226,9 @@ func (w *Window) bindInput() {
 		if b >= 0 && b < 32 {
 			w.pressedButtons |= 1 << uint(b)
 		}
-		return deliver(&platform.Event{Type: platform.EventMouseDown, Pos: graphics.Point{X: p.X, Y: p.Y}, Button: b, ClickCount: clickCount, Mods: platform.Modifiers(mod)})
+		ev := &platform.Event{Type: platform.EventMouseDown, Pos: graphics.Point{X: p.X, Y: p.Y}, Button: b, ClickCount: clickCount, Mods: platform.Modifiers(mod)}
+		w.stampTouchProps(ev)
+		return deliver(ev)
 	}
 	w.w.OnMouseUp = func(p mobilegles.Point, button, clickCount int, mod mobilegles.KeyMod) bool {
 		if w.barDrag {
@@ -1241,7 +1256,9 @@ func (w *Window) bindInput() {
 		if b >= 0 && b < 32 {
 			w.pressedButtons &^= 1 << uint(b)
 		}
-		return deliver(&platform.Event{Type: platform.EventMouseUp, Pos: graphics.Point{X: p.X, Y: p.Y}, Button: b, ClickCount: clickCount, Mods: platform.Modifiers(mod)})
+		ev := &platform.Event{Type: platform.EventMouseUp, Pos: graphics.Point{X: p.X, Y: p.Y}, Button: b, ClickCount: clickCount, Mods: platform.Modifiers(mod)}
+		w.stampTouchProps(ev)
+		return deliver(ev)
 	}
 	w.w.OnMouseMove = func(p mobilegles.Point, mod mobilegles.KeyMod) bool {
 		w.lastMouseX, w.lastMouseY = p.X, p.Y
@@ -1347,6 +1364,7 @@ func (w *Window) bindInput() {
 			}
 		}
 		ev := &platform.Event{Type: et, Pos: graphics.Point{X: p.X, Y: p.Y}, Button: button, Mods: platform.Modifiers(mod)}
+		w.stampTouchProps(ev)
 		consumed := deliver(ev)
 		// Hover cursor: only meaningful when no button is held.
 		//
