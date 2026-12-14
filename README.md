@@ -10,8 +10,6 @@ It owns the platform window, frame loop and input pump, implements MeUI's
 `platform` seam, and wires the GL renderer from `meui-render-gl` through
 `meui-render`.
 
-Current release: **v0.5.40**.
-
 - `sdl3/` — application-facing adapter (`meui.App` integration)
 - `window/` — lower-level window shim
 - Android Java/JNI services live in
