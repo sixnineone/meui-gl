@@ -1192,7 +1192,12 @@ func traceBgClear(bg uint32, w *Window) {
 		return
 	}
 	bgClearTraced++
-	f, err := os.OpenFile("meui-trace.txt", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	wd, _ := os.Getwd()
+	f, err := os.OpenFile("/data/data/com.sixnineone.hummock/files/meui-trace/meui-trace.txt", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	if err != nil {
+		f, err = os.OpenFile("meui-trace.txt", os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+	}
+	_ = wd
 	if err != nil {
 		return
 	}
