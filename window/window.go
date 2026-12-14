@@ -144,6 +144,12 @@ type Window struct {
 	// its own rounded background plate.
 	Transparent bool
 
+	// PresentedByRaster (FRAME-3 raster-thread mode): the shim's
+	// raster goroutine already flushed batches and swapped this
+	// frame on its own thread, so RunFrame must skip its flush+swap
+	// tail (the context is current on the raster thread, not here).
+	PresentedByRaster bool
+
 	// Background is the color used to clear the framebuffer each
 	// frame. Defaults to opaque black.
 	Background mobilegles.Color
@@ -447,6 +453,17 @@ func (w *Window) OwnsEventPump() {
 // bind failed — the caller must skip drawing/swap for this window.
 func (w *Window) MakeCurrent() bool { return w.wnd.MakeCurrent() }
 
+// UnmakeCurrent releases this window's GL context from the calling
+// thread so another thread (the FRAME-3 raster goroutine) can bind
+// it. MakeCurrent on a context still current elsewhere fails.
+func (w *Window) UnmakeCurrent() { w.wnd.UnmakeCurrent() }
+
+// Swap presents the current framebuffer. Used by the shim's raster
+// goroutine (FRAME-3) which flushes+swaps on its own thread with
+// the context current there; the frame loop skips its own swap tail
+// via PresentedByRaster.
+func (w *Window) Swap() { w.wnd.Swap() }
+
 // Minimize/Maximize/Restore drive the OS window state for custom
 // title-bar buttons (multi-window path; no-op legacy).
 func (w *Window) Minimize() { w.wnd.Minimize() }
@@ -730,15 +747,23 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 		// window's framebuffer as foreign geometry. With a single window the
 		// tail merely lands one frame late, which is why this only ever showed
 		// up as multi-window corruption. Nothing may be pending at Swap.
-		mobilegles.FlushBatches()
-		w.timingFlush += time.Since(w.timingStart)
-		if envGet("MEUI_BATCH_AUDIT") == "1" {
-			if n := mobilegles.PendingBatchVerts(); n != 0 {
-				fmt.Printf("[batch audit] window %q (%dx%d) swapped with %d vertices still pending\n",
-					w.Title, w.Width(), w.Height(), n)
+		if w.PresentedByRaster {
+			// Raster-thread mode (FRAME-3): the shim's raster goroutine
+			// flushed and swapped on its own thread with the context
+			// current there. Flushing/swapping here would draw with no
+			// current context (or the wrong window's).
+			w.timingFlush = time.Since(w.timingStart)
+		} else {
+			mobilegles.FlushBatches()
+			w.timingFlush += time.Since(w.timingStart)
+			if envGet("MEUI_BATCH_AUDIT") == "1" {
+				if n := mobilegles.PendingBatchVerts(); n != 0 {
+					fmt.Printf("[batch audit] window %q (%dx%d) swapped with %d vertices still pending\n",
+						w.Title, w.Width(), w.Height(), n)
+				}
 			}
+			w.wnd.Swap()
 		}
-		w.wnd.Swap()
 		w.painted = true
 		w.lastPaintW, w.lastPaintH = w.Width(), w.Height()
 		w.timingSwap += time.Since(w.timingStart)

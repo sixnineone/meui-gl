@@ -33,6 +33,15 @@ type Window struct {
 	// mouseDrag from move events while a button is held.
 	pressedButtons int
 
+	// FRAME-3 raster thread (MEUI_RASTER_THREAD=1): jobs are handed
+	// from the UI thread (which only records) to a dedicated goroutine
+	// that MakeCurrents this window's context, replays, flushes and
+	// swaps. One frame in flight: the UI thread waits for completion
+	// before returning from the frame, so the context is never touched
+	// by two threads at once.
+	rasterOnce sync.Once
+	rasterJobs chan rasterJob
+
 	// lastCursorLogged is the last cursor name reported under
 	// MEUI_CURSOR_DEBUG (spam control); lastMouseX/Y is the pointer position
 	// the change is attributed to.
@@ -747,13 +756,31 @@ func (w *Window) Show() {
 		// Same-thread execution for now; the record/replay seam is the
 		// production shape for a raster thread. Default off.
 		var recorder *graphics.RecordingDevice
-		if envGet("MEUI_RASTER_RECORD") == "1" {
+		rasterThread := envGet("MEUI_RASTER_THREAD") == "1"
+		if envGet("MEUI_RASTER_RECORD") == "1" || rasterThread {
 			recorder = graphics.NewRecordingDevice(graphics.NewTestDevice(float32(wpx), float32(hpx)))
 			wrap = graphics.NewCanvas(recorder)
 		}
 		defer func() {
-			if recorder != nil {
-				t0 := time.Now()
+			if recorder == nil {
+				return
+			}
+			t0 := time.Now()
+			if rasterThread {
+				// FRAME-3: hand the op log to the raster goroutine,
+				// which MakeCurrents this window's context, replays,
+				// flushes and swaps on its own thread. One frame in
+				// flight (back-pressure): we wait here, so the UI
+				// thread never touches GL while the context is
+				// current on the raster thread.
+				w.startRasterThread()
+				w.w.UnmakeCurrent()
+				done := make(chan struct{})
+				w.rasterJobs <- rasterJob{rec: recorder, dst: wrapCanvas(canvas).Device(), done: done}
+				<-done
+				w.w.PresentedByRaster = true
+				eventDebug("raster-thread ops=%d handoff+replay=%v", len(recorder.Ops), time.Since(t0))
+			} else {
 				recorder.Replay(wrapCanvas(canvas).Device())
 				if envGet("MEUI_RASTER_RECORD") != "" {
 					eventDebug("raster-replay ops=%d replay=%v", len(recorder.Ops), time.Since(t0))
@@ -919,6 +946,39 @@ func (w *Window) Show() {
 	// Raise the window to the front after initial setup so it's
 	// visible and doesn't get buried under other applications.
 	w.w.Native().Raise()
+}
+
+// rasterJob is one recorded frame handed to the raster goroutine.
+type rasterJob struct {
+	rec  *graphics.RecordingDevice
+	dst  graphics.Device
+	done chan struct{}
+}
+
+// startRasterThread launches the FRAME-3 raster goroutine (once). It
+// locks itself to one OS thread for its lifetime, then per job:
+// MakeCurrent this window's context, replay the op log, flush
+// batches and swap. The UI thread blocks on done, so GL calls are
+// never concurrent; binding caches are invalidated after every
+// context switch (they are process-global, contexts are not).
+func (w *Window) startRasterThread() {
+	w.rasterOnce.Do(func() {
+		w.rasterJobs = make(chan rasterJob, 1)
+		go func() {
+			runtime.LockOSThread()
+			for job := range w.rasterJobs {
+				if w.w.MakeCurrent() {
+					mobilegles.InvalidateGLStateCache()
+					job.rec.Replay(job.dst)
+					mobilegles.FlushBatches()
+					w.w.Swap()
+				} else {
+					eventDebug("raster-thread: MakeCurrent failed, frame dropped")
+				}
+				close(job.done)
+			}
+		}()
+	})
 }
 
 // eraseRoundedCorners zeroes the framebuffer alpha outside the window
