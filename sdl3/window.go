@@ -78,6 +78,7 @@ type Window struct {
 	// calling SDL_StartTextInput every frame would re-raise the keyboard forever.
 	textInputActive bool
 	textInputArea   graphics.Rect
+	textInputProps  platform.TextInputProps
 
 	// Last safe-area insets, so the hook fires on CHANGE only.
 	insets     platform.Insets
@@ -484,15 +485,67 @@ func (w *Window) syncTextInput() {
 		return
 	}
 	active, area := src.TextInputArea()
+	// Keyboard flavour follows focus too: a password field must not
+	// inherit the previous field's plain keyboard.
+	var props platform.TextInputProps
+	if active {
+		if ps, ok := w.sink.(interface {
+			TextInputProps() platform.TextInputProps
+		}); ok {
+			props = ps.TextInputProps()
+		}
+	}
 	if envGet("MEUI_EVENT_DEBUG") != "" {
-		eventDebug("syncTextInput active=%v area=%v (cached active=%v)", active, area, w.textInputActive)
+		eventDebug("syncTextInput active=%v area=%v props=%+v (cached active=%v)", active, area, props, w.textInputActive)
 	}
 
-	if active == w.textInputActive && area == w.textInputArea {
+	if active == w.textInputActive && area == w.textInputArea && props == w.textInputProps {
 		return
 	}
-	w.textInputActive, w.textInputArea = active, area
+	w.textInputActive, w.textInputArea, w.textInputProps = active, area, props
+	w.SetTextInputProps(props)
 	w.SetTextInput(active, area)
+}
+
+// SetTextInputProps implements platform.TextInputPropsSetter: maps the
+// platform keyboard request to SDL primitives and records it on the
+// SDL window (applied at the next SetTextInput(true)).
+func (w *Window) SetTextInputProps(props platform.TextInputProps) {
+	if w == nil || w.w == nil {
+		return
+	}
+	native := w.w.Native()
+	native.SetTextInputProps(
+		sdlTextInputTypeFor(props.Type),
+		int32(props.Capitalization),
+		props.Autocorrect,
+		props.Multiline,
+	)
+}
+
+// sdlTextInputTypeFor maps platform.TextInputType to SDL_TEXTINPUT_TYPE.
+func sdlTextInputTypeFor(t platform.TextInputType) int32 {
+	switch t {
+	case platform.TextInputName:
+		return 1
+	case platform.TextInputEmail:
+		return 2
+	case platform.TextInputUsername:
+		return 3
+	case platform.TextInputPassword:
+		return 4
+	case platform.TextInputPasswordVisible:
+		return 5
+	case platform.TextInputNumber:
+		return 6
+	case platform.TextInputPIN:
+		return 7
+	case platform.TextInputPINVisible:
+		return 8
+	}
+	// URL / Phone / Multiline have no dedicated SDL enum; plain text
+	// plus the capitalization/autocorrect/multiline flags carry them.
+	return 0
 }
 
 // SetTextInput implements platform.Window: it tells the OS whether to raise the
