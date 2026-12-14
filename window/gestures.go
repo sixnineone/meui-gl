@@ -117,7 +117,7 @@ func (g *gestureRecognizer) onTouchUp(now time.Time) float32 {
 	}
 	last := pts[len(pts)-1]
 	cutoff := last[0] - 0.1
-	for len(pts) > 0 && pts[0][0] < cutoff {
+	for len(pts) > 2 && pts[0][0] < cutoff {
 		pts = pts[1:]
 	}
 	if len(pts) < 2 {
@@ -141,7 +141,15 @@ func (g *gestureRecognizer) onTouchUp(now time.Time) float32 {
 	}
 	den := cnt*stt - st*st
 	if math.Abs(den) < 1e-9 {
-		return 0
+		// Degenerate fit (samples at one instant after windowing):
+		// fall back to the endpoint slope rather than reporting 0,
+		// matching core VelocityTracker.
+		a, b := pts[0], pts[len(pts)-1]
+		dt := b[0] - a[0]
+		if dt <= 0 {
+			return 0
+		}
+		return float32((b[2] - a[2]) / dt)
 	}
 	return float32((cnt*syt - sy*st) / den)
 }
