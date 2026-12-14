@@ -153,6 +153,14 @@ type Window struct {
 	// tap=click, move=drag) so existing widgets work on touch devices.
 	touchActive bool
 
+	// Latest touch/pen props (kind is meui-sdl's primitive: 0 mouse,
+	// 1 touch, 2 pen, 3 trackpad). The sdl3 shim reads these when it
+	// builds platform events from the synth hooks.
+	lastTouchKind     int32
+	lastTouchPressure float32
+	lastTiltX         float32
+	lastTiltY         float32
+
 	// gest recognizes long-press and fling on top of the touch→mouse shim.
 	gest     *gestureRecognizer
 	lastTick time.Time
@@ -829,6 +837,16 @@ func (w *Window) resizeIfNeeded() {
 // the Input sub-field; first non-nil wins.
 // handleTouchAsMouse re-enters handle() with a synthetic mouse event so
 // touch input drives the exact same widget code paths as the mouse.
+// TouchProps returns the latest touch/pen kind (0 mouse, 1 touch,
+// 2 pen, 3 trackpad), pressure and tilt from the most recent touch
+// event. The sdl3 shim stamps them onto platform events.
+func (w *Window) TouchProps() (kind int32, pressure, tiltX, tiltY float32) {
+	if w == nil {
+		return 0, 0, 0, 0
+	}
+	return w.lastTouchKind, w.lastTouchPressure, w.lastTiltX, w.lastTiltY
+}
+
 func (w *Window) handleTouchAsMouse(mouseType mobilegles.EventType, x, y float32) {
 	if envGet("MEUI_TOUCH_TRACE") != "" {
 		log.Printf("[touchsynth] type=%d at (%.0f,%.0f) touchActive=%v", int(mouseType), x, y, w.touchActive)
@@ -910,12 +928,16 @@ func (w *Window) handle(e mobilegles.Event) {
 	case mobilegles.EventTouchDown:
 		// Primary finger → synthetic mouse press; the recognizer layers
 		// long-press (→ right click) and fling (→ wheel momentum) on top.
+		w.lastTouchKind, w.lastTouchPressure = e.Kind, e.Pressure
+		w.lastTiltX, w.lastTiltY = e.TiltX, e.TiltY
 		if !w.touchActive {
 			w.touchActive = true
 			w.gest.onTouchDown(e.X, e.Y, time.Now())
 			w.handleTouchAsMouse(mobilegles.EventMouseDown, e.X, e.Y)
 		}
 	case mobilegles.EventTouchMove:
+		w.lastTouchKind, w.lastTouchPressure = e.Kind, e.Pressure
+		w.lastTiltX, w.lastTiltY = e.TiltX, e.TiltY
 		if w.touchActive {
 			w.handleTouchAsMouse(mobilegles.EventMouseMove, e.X, e.Y)
 			w.gest.onTouchMove(e.X, e.Y, time.Now())
@@ -936,6 +958,8 @@ func (w *Window) handle(e mobilegles.Event) {
 		}
 		w.gest.st = gestureState{}
 	case mobilegles.EventTouchUp:
+		w.lastTouchKind, w.lastTouchPressure = e.Kind, e.Pressure
+		w.lastTiltX, w.lastTiltY = e.TiltX, e.TiltY
 		if w.touchActive {
 			w.touchActive = false
 			vel := w.gest.onTouchUp(time.Now())
