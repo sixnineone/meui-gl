@@ -781,14 +781,6 @@ func (w *Window) Show() {
 				w.w.PresentedByRaster = true
 				eventDebug("raster-thread ops=%d handoff+replay=%v", len(recorder.Ops), time.Since(t0))
 			} else {
-				if envGet("MEUI_OPS_DUMP") != "" {
-					for i, op := range recorder.Ops {
-						if i >= 8 {
-							break
-						}
-						println("opdump", i, int(op.Kind), op.F[0], op.F[1], op.F[2], op.F[3], op.Rect.X, op.Rect.Y, op.Rect.Width, op.Rect.Height)
-					}
-				}
 				recorder.Replay(wrapCanvas(canvas).Device())
 				if envGet("MEUI_RASTER_RECORD") != "" {
 					eventDebug("raster-replay ops=%d replay=%v", len(recorder.Ops), time.Since(t0))
