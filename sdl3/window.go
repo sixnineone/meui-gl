@@ -1000,12 +1000,9 @@ func (w *Window) startRasterThread() {
 		// current — SDL shares with the calling thread's context).
 		// The raster goroutine then binds its own context and never
 		// steals ctx1: no unbind/bind ping-pong between threads.
-		if w.w.PrepareSharedContext() {
-			// VAOs are per-context (not shareable): the baked SDF
-			// VAO is invalid in ctx2, so the raster thread uses the
-			// legacy per-flush attrib setup there.
-			mobilegles.SetSDFVAOEnabled(false)
-		}
+		// VAOs are per-context (not shareable): the renderer bakes a
+		// second SDF VAO for this context on first flush (tag 1).
+		w.w.PrepareSharedContext()
 		w.w.RasterThreadMode = true
 		w.w.PresentedByRaster = true
 		w.w.RasterDrain = w.drainRaster
@@ -1014,6 +1011,7 @@ func (w *Window) startRasterThread() {
 			runtime.LockOSThread()
 			for job := range w.rasterJobs {
 				if w.w.MakeSharedCurrent() {
+					mobilegles.SetSDFContextTag(1)
 					mobilegles.InvalidateGLStateCache()
 					mobilegles.ResetClipState()
 					// MakeCurrent/ApplyBaseContextState leaves the

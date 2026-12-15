@@ -463,7 +463,10 @@ func (w *Window) OwnsEventPump() {
 // MakeCurrent binds this window's GL context (multi-window composite
 // loops call it before each window's frame). Returns false when the
 // bind failed — the caller must skip drawing/swap for this window.
-func (w *Window) MakeCurrent() bool { return w.wnd.MakeCurrent() }
+func (w *Window) MakeCurrent() bool {
+	mobilegles.SetSDFContextTag(0)
+	return w.wnd.MakeCurrent()
+}
 
 // UnmakeCurrent releases this window's GL context from the calling
 // thread so another thread (the FRAME-3 raster goroutine) can bind
