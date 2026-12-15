@@ -41,6 +41,12 @@ type Window struct {
 	// by two threads at once.
 	rasterOnce sync.Once
 	rasterJobs chan rasterJob
+	// rasterPending holds done chans of handed-off frames (oldest
+	// first), capped at 2 in flight (one replaying + one queued):
+	// the UI thread records frame N+1 while the raster goroutine
+	// replays N. Guarded by rasterMu.
+	rasterMu      sync.Mutex
+	rasterPending []chan struct{}
 
 	// lastCursorLogged is the last cursor name reported under
 	// MEUI_CURSOR_DEBUG (spam control); lastMouseX/Y is the pointer position
@@ -748,7 +754,9 @@ func (w *Window) Show() {
 		// async Wayland configure — when missed, the projection keeps
 		// the OLD screen size and content clips at the pre-resize
 		// bounds (the maximize-clip bug). Idempotent and cheap.
-		mobilegles.SetScreenSize(float32(wpx), float32(hpx))
+		if envGet("MEUI_RASTER_THREAD") != "1" {
+			mobilegles.SetScreenSize(float32(wpx), float32(hpx))
+		}
 		wrap := wrapCanvas(canvas)
 		// Raster-record prototype (FRAME-3): when MEUI_RASTER_RECORD=1,
 		// painting goes into a RecordingDevice over a null sink and the
@@ -776,10 +784,22 @@ func (w *Window) Show() {
 				w.startRasterThread()
 				w.w.UnmakeCurrent()
 				done := make(chan struct{})
+				// Back-pressure: at most 2 frames in flight (one
+				// replaying on the raster goroutine + this one
+				// queued). Waiting for the oldest bounds latency
+				// to ~1 frame while UI recording overlaps replay.
+				w.rasterMu.Lock()
+				for len(w.rasterPending) >= 2 {
+					oldest := w.rasterPending[0]
+					w.rasterPending = w.rasterPending[1:]
+					w.rasterMu.Unlock()
+					<-oldest
+					w.rasterMu.Lock()
+				}
+				w.rasterPending = append(w.rasterPending, done)
+				w.rasterMu.Unlock()
 				w.rasterJobs <- rasterJob{rec: recorder, dst: wrapCanvas(canvas).Device(), done: done, bg: w.w.Background, w: int32(wpx), h: int32(hpx)}
-				<-done
-				w.w.PresentedByRaster = true
-				eventDebug("raster-thread ops=%d handoff+replay=%v", len(recorder.Ops), time.Since(t0))
+				eventDebug("raster-thread ops=%d handoff=%v", len(recorder.Ops), time.Since(t0))
 			} else {
 				recorder.Replay(wrapCanvas(canvas).Device())
 				if envGet("MEUI_RASTER_RECORD") != "" {
@@ -919,7 +939,9 @@ func (w *Window) Show() {
 				po.PaintOverlay(wrap, bar, float32(wpx), float32(hpx))
 			}
 			w.pumpReplay()
-			w.eraseRoundedCorners(canvas)
+			if !rasterThread {
+				w.eraseRoundedCorners(canvas)
+			}
 			return
 		}
 		// No chrome (mobile fullscreen): logical coords are the physical
@@ -947,7 +969,9 @@ func (w *Window) Show() {
 		}
 		wrap.Restore()
 		w.pumpReplay()
-		w.eraseRoundedCorners(canvas)
+		if !rasterThread {
+			w.eraseRoundedCorners(canvas)
+		}
 	}
 	w.bindInput()
 
@@ -973,12 +997,16 @@ type rasterJob struct {
 // context switch (they are process-global, contexts are not).
 func (w *Window) startRasterThread() {
 	w.rasterOnce.Do(func() {
-		w.rasterJobs = make(chan rasterJob, 1)
+		w.w.RasterThreadMode = true
+		w.w.PresentedByRaster = true
+		w.w.RasterDrain = w.drainRaster
+		w.rasterJobs = make(chan rasterJob, 2)
 		go func() {
 			runtime.LockOSThread()
 			for job := range w.rasterJobs {
 				if w.w.MakeCurrent() {
 					mobilegles.InvalidateGLStateCache()
+					mobilegles.ResetClipState()
 					// MakeCurrent/ApplyBaseContextState leaves the
 					// viewport at the probed logical size; the frame
 					// was recorded against the physical drawable.
@@ -996,6 +1024,23 @@ func (w *Window) startRasterThread() {
 			}
 		}()
 	})
+}
+
+// drainRaster blocks until every handed-off frame has been
+// replayed+swapped by the raster goroutine (used before a resize
+// bind on the UI thread).
+func (w *Window) drainRaster() {
+	for {
+		w.rasterMu.Lock()
+		if len(w.rasterPending) == 0 {
+			w.rasterMu.Unlock()
+			return
+		}
+		oldest := w.rasterPending[0]
+		w.rasterPending = w.rasterPending[1:]
+		w.rasterMu.Unlock()
+		<-oldest
+	}
 }
 
 // eraseRoundedCorners zeroes the framebuffer alpha outside the window

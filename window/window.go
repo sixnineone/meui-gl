@@ -150,6 +150,18 @@ type Window struct {
 	// tail (the context is current on the raster thread, not here).
 	PresentedByRaster bool
 
+	// RasterThreadMode (FRAME-3 overlap): the shim's raster goroutine
+	// owns the GL context and the frame-initial MakeCurrent/clear;
+	// RunFrame skips its own bind/clear (the raster goroutine
+	// re-asserts viewport/screen-size and clears per job). Size
+	// changes drain the raster queue via RasterDrain, briefly bind
+	// here to recreate the canvas, then unbind.
+	RasterThreadMode bool
+
+	// RasterDrain, when set, blocks until the raster goroutine has
+	// finished every handed-off frame (used before a resize bind).
+	RasterDrain func()
+
 	// Background is the color used to clear the framebuffer each
 	// frame. Defaults to opaque black.
 	Background mobilegles.Color
@@ -613,7 +625,26 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 	// segfault with no current context). Frames are serialized by the
 	// render lock, so the explicit bind is safe; a failed bind means
 	// this frame must not draw or swap.
-	if !w.wnd.MakeCurrent() {
+	//
+	// RasterThreadMode (FRAME-3 overlap): the raster goroutine owns
+	// the context; this thread must not bind it while a replay may be
+	// in flight. Size bookkeeping below (EffectiveSize probe) needs
+	// no current context; canvas recreation on resize drains the
+	// raster queue first (RasterDrain), binds briefly, then unbinds.
+	if w.RasterThreadMode {
+		mobilegles.EffectiveSize(w.wnd)
+		if w.canvas == nil || float32(w.Width()) != w.canvas.Width() || float32(w.Height()) != w.canvas.Height() {
+			if w.RasterDrain != nil {
+				w.RasterDrain()
+			}
+			if w.wnd.MakeCurrent() {
+				mobilegles.InvalidateGLStateCache()
+				w.resizeIfNeeded()
+				w.wnd.UnmakeCurrent()
+			}
+		}
+		w.sizeTrace("after EffectiveSize")
+	} else if !w.wnd.MakeCurrent() {
 		// Report it, always. Input has already been delivered by
 		// RunFrameTasks above, so a bind that fails here leaves the window
 		// fully interactive while nothing is drawn or presented: clicks land
@@ -630,34 +661,40 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 	// draws this context's defaults instead — smeared geometry with a null
 	// attribute pointer, which is exactly the multi-window corruption. The
 	// creation paths already invalidate; the per-frame switch must too.
-	mobilegles.InvalidateGLStateCache()
+	if !w.RasterThreadMode {
+		mobilegles.InvalidateGLStateCache()
 
-	// Per-frame clip reset: the scissor mirror is process-global and
-	// stamps into every batched vertex; without this, this window's
-	// early draws inherit the previous window's last clip rect.
-	mobilegles.ResetClipState()
+		// Per-frame clip reset: the scissor mirror is process-global and
+		// stamps into every batched vertex; without this, this window's
+		// early draws inherit the previous window's last clip rect.
+		mobilegles.ResetClipState()
 
-	// Recreate the canvas if the window size changed (needs the
-	// context current: NewCanvas syncs the GPU scissor tracker).
-	// Must run AFTER EffectiveSize so the cache reflects the
-	// adopted ground truth (including external resizes where
-	// EventResize arrives before we update the cache).
-	mobilegles.EffectiveSize(w.wnd)
-	w.resizeIfNeeded()
-	w.sizeTrace("after EffectiveSize")
+		// Recreate the canvas if the window size changed (needs the
+		// context current: NewCanvas syncs the GPU scissor tracker).
+		// Must run AFTER EffectiveSize so the cache reflects the
+		// adopted ground truth (including external resizes where
+		// EventResize arrives before we update the cache).
+		mobilegles.EffectiveSize(w.wnd)
+		w.resizeIfNeeded()
+		w.sizeTrace("after EffectiveSize")
+	}
 
 	{
 		// Per-window screen size: the renderer's screen-size uniform is
 		// global, and with multiple windows each frame must project
-		// against ITS window's dimensions.
-		mobilegles.SetScreenSize(float32(w.Width()), float32(w.Height()))
+		// against ITS window's dimensions. In raster-thread mode the
+		// raster goroutine owns this (set from job dims per replay);
+		// writing it here would race the replay thread.
+		if !w.RasterThreadMode {
+			mobilegles.SetScreenSize(float32(w.Width()), float32(w.Height()))
 
-		// Single source of truth for render size (see EffectiveSize):
-		// optimistic cache during our own drags, live probe otherwise.
-		// Both RunFrame (viewport/clear) and the shim OnDraw (layout/paint)
-		// must use the SAME value per frame or content jitters.
-		mobilegles.SizeProbe(w.wnd)
-		mobilegles.SetScreenSize(float32(w.Width()), float32(w.Height()))
+			// Single source of truth for render size (see EffectiveSize):
+			// optimistic cache during our own drags, live probe otherwise.
+			// Both RunFrame (viewport/clear) and the shim OnDraw (layout/paint)
+			// must use the SAME value per frame or content jitters.
+			mobilegles.SizeProbe(w.wnd)
+			mobilegles.SetScreenSize(float32(w.Width()), float32(w.Height()))
+		}
 		w.timingStart = time.Now()
 
 		// Clear, draw, present.
@@ -687,7 +724,10 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 				damageRepaint = true
 			}
 		}
-		if !damageRepaint {
+		// Raster-thread mode: the raster goroutine clears (from job
+		// dims) before replay; clearing here would need the context
+		// this thread deliberately does not hold.
+		if !damageRepaint && !w.RasterThreadMode {
 			w.canvas.ClearWithViewport(bg, 0, 0, w.Width(), w.Height())
 		}
 		w.sizeTrace("after ClearViewport")
@@ -719,15 +759,19 @@ func (w *Window) RunFrame(frameCount *int, lastFPS *time.Time) {
 			fmt.Printf("[prims] win=%q frame=%d prims=%d draws=%d flushes=%d pending=%d\n",
 				w.Title, *frameCount, p.Primitives, p.DrawCalls, p.Flushes, mobilegles.PendingBatchVerts())
 		}
-		w.maybeDumpFrame()
+		if !w.RasterThreadMode {
+			w.maybeDumpFrame()
+		}
 		// Render-parity capture: after the configured frame, read the
 		// default framebuffer, deliver it, and close the window.
-		if w.CaptureNext && w.OnCaptureNext != nil {
+		// (Skipped in raster-thread mode: capture reads the FB on
+		// this thread, which holds no context there.)
+		if !w.RasterThreadMode && w.CaptureNext && w.OnCaptureNext != nil {
 			w.CaptureNext = false // clear BEFORE the callback: it may re-arm for the next step
 			mobilegles.FlushBatches()
 			w.OnCaptureNext(mobilegles.ReadScreenPixels(w.Width(), w.Height()), w.Width(), w.Height())
 		}
-		if w.CaptureAfterFrame > 0 && *frameCount+1 >= w.CaptureAfterFrame {
+		if !w.RasterThreadMode && w.CaptureAfterFrame > 0 && *frameCount+1 >= w.CaptureAfterFrame {
 			mobilegles.FlushBatches()
 			if envGet("MEUI_FRAME_STATS") == "1" {
 				s := mobilegles.GetFrameStats()
