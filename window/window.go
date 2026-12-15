@@ -470,6 +470,13 @@ func (w *Window) MakeCurrent() bool { return w.wnd.MakeCurrent() }
 // it. MakeCurrent on a context still current elsewhere fails.
 func (w *Window) UnmakeCurrent() { w.wnd.UnmakeCurrent() }
 
+// PrepareSharedContext creates the shared second GL context for the
+// FRAME-3 raster goroutine. Call with ctx1 current on this thread.
+func (w *Window) PrepareSharedContext() bool { return w.wnd.PrepareSharedContext() }
+
+// MakeSharedCurrent binds the shared second context on this thread.
+func (w *Window) MakeSharedCurrent() bool { return w.wnd.MakeSharedCurrent() }
+
 // Swap presents the current framebuffer. Used by the shim's raster
 // goroutine (FRAME-3) which flushes+swaps on its own thread with
 // the context current there; the frame loop skips its own swap tail
