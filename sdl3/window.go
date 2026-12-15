@@ -880,14 +880,19 @@ func (w *Window) Show() {
 					vl.ValidateLayout()
 				}
 			}
-			canvas.Save()
-			canvas.Translate(ins.Left, bar+ins.Top)
+			// Transform on wrap (not canvas): in record mode wrap is
+			// backed by the RecordingDevice, and the transform must
+			// enter the op stream or replay lands at design scale.
+			// In direct mode wrap forwards to the same device, so
+			// this is identical to transforming canvas directly.
+			wrap.Save()
+			wrap.Translate(ins.Left, bar+ins.Top)
 			if cb := lookupDrawCallback(w.content); cb != nil {
 				cb(wrap, rect)
 			} else {
 				w.content.Paint(wrap, rect)
 			}
-			canvas.Restore()
+			wrap.Restore()
 			// Re-validate AFTER the content's paint. The content's frame rects are
 			// only updated by its own Paint, so the ValidateLayout above ran against
 			// the PREVIOUS frame's rects - and then cleared needsLayout, so the new
@@ -909,7 +914,7 @@ func (w *Window) Show() {
 			// The bar draws OUTSIDE the content tree: drop any clip the
 			// content left active, or bar text/primitives get stamped
 			// with a stale content rect and shader-discarded.
-			canvas.ResetClip()
+			wrap.ResetClip()
 			w.titleBar.PaintBar(wrap, float32(wpx))
 			// Window-space overlays (dropdowns, popups) paint LAST so
 			// they cover the chrome — a title-bar combo's dropdown
@@ -937,15 +942,18 @@ func (w *Window) Show() {
 			rect = graphics.NewRect(0, 0,
 				lw-ins.Left-ins.Right, lh-ins.Top-ins.Bottom)
 		}
-		canvas.Save()
-		canvas.Scale(scale, scale)
-		canvas.Translate(ins.Left, ins.Top)
+		// Transform on wrap for the same reason as the chrome branch:
+		// the density scale must be recorded or replayed frames land
+		// at design size (Android record-mode squeeze).
+		wrap.Save()
+		wrap.Scale(scale, scale)
+		wrap.Translate(ins.Left, ins.Top)
 		if cb := lookupDrawCallback(w.content); cb != nil {
 			cb(wrap, rect)
 		} else {
 			w.content.Paint(wrap, rect)
 		}
-		canvas.Restore()
+		wrap.Restore()
 		w.pumpReplay()
 		w.eraseRoundedCorners(canvas)
 	}
